@@ -11,12 +11,28 @@ import plotly.io as pio
 import yaml
 from src.model import ROOT
 from src.regional_data.followup_reporting import followup_report
-from .standardization import compute_standardization
+from .standardization import MATERIALS, compute_standardization
 from .regional_inference import run_composition_diagnostics
 from src.regional_data.audit_reporting import current_audit_fields,audit_note
 from src.regional_data.ordinance_evidence import current_ordinance_fields
+from src.visualization.charts import dumbbell, heatmap, interval, label_axes, new_chart, slope, stacked_barh
+from src.visualization.export import FigureCaption, export_figure
+from src.visualization.fonts import KOREAN_CSS_FONT_STACK
+from src.visualization.palette import MATERIAL_COLORS, MATERIAL_HATCHES
+from src.visualization.style import paper_style
 
 TITLE = "2024년 시도별 재활용 처리비율: 재질 구성 표준화"
+SOURCE = "KOSIS 폐기물 발생량 및 처리현황_생활폐기물 (https://kosis.kr/statHtml/statHtml.do?orgId=106&tblId=DT_106N_29_2020005)"
+PERIOD = "2024년 연간, 17개 시도, 생활폐기물 대응 4재질"
+RATE_LIMIT = "분자는 물질재활용 처리량입니다. 지역별 처리시설, 반입·반출, 정책 시행 여부는 이 비교에서 통제하지 않았습니다."
+OBSERVED = "관측 처리비율 R_r(%)"
+STANDARDIZED = "전국 고정가중 표준화 S_r(%)"
+WEIGHT_METHODS = {
+    "전국 발생량 비중(기준)": "전국 기준",
+    "17개 시도 재질비중 평균": "지역 평균",
+    "4재질 균등": "균등",
+    "해당 시도 제외 전국 비중": "해당 지역 제외",
+}
 
 
 def _plot_figures(scores, contributions, sensitivity):
@@ -25,7 +41,7 @@ def _plot_figures(scores, contributions, sensitivity):
                           var_name="지표", value_name="처리비율(%)")
     fig1 = px.bar(paired, x="처리비율(%)", y="시도", color="지표", barmode="group", orientation="h",
                   title="관측 비율 R과 전국 고정 가중 표준화 비율 S")
-    fig1.update_layout(template="plotly_white", font={"family":"Malgun Gothic, sans-serif"}, height=680,
+    fig1.update_layout(template="plotly_white", font={"family": KOREAN_CSS_FONT_STACK}, height=680,
                        legend_title_text="", margin={"l":100,"r":30,"t":80,"b":50})
 
     pivot = contributions.pivot(index="시도", columns="재질", values="R-S 기여도(%p)").reindex(ordered.시도)
@@ -34,51 +50,85 @@ def _plot_figures(scores, contributions, sensitivity):
     for material, color in zip(pivot.columns, colors):
         fig2.add_bar(y=pivot.index, x=pivot[material], name=material, orientation="h", marker_color=color)
     fig2.update_layout(title="재질별 구성 차이 기여도 (합계 = R-S)", barmode="relative", template="plotly_white",
-                       font={"family":"Malgun Gothic, sans-serif"}, height=680, xaxis_title="기여도 (%p)",
+                       font={"family": KOREAN_CSS_FONT_STACK}, height=680, xaxis_title="기여도 (%p)",
                        legend_title_text="재질", margin={"l":100,"r":30,"t":80,"b":50})
 
-    methods = ["전국 발생량 비중(기준)", "17개 시도 재질비중 평균", "4재질 균등", "해당 시도 제외 전국 비중"]
-    wide = sensitivity.pivot(index="시도", columns="가중치 기준", values="표준화 처리비율(%)").reindex(ordered.시도)[methods]
+    wide = sensitivity.pivot(index="시도", columns="가중치 기준", values="표준화 처리비율(%)").reindex(ordered.시도)[list(WEIGHT_METHODS)]
     fig3 = px.imshow(wide, aspect="auto", color_continuous_scale="Tealrose", text_auto=".1f",
                      labels={"x":"고정 재질 가중치 기준","y":"시도","color":"S (%)"},
                      title="가중치 선택에 따른 표준화 점수 민감도")
-    fig3.update_layout(template="plotly_white", font={"family":"Malgun Gothic, sans-serif"}, height=650,
+    fig3.update_layout(template="plotly_white", font={"family": KOREAN_CSS_FONT_STACK}, height=650,
                        margin={"l":100,"r":30,"t":80,"b":100})
     return {"scores": fig1, "contributions": fig2, "weight_sensitivity": fig3}, paired
 
 
-def _save_static(scores, contributions, sensitivity, figure_dir):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib import font_manager
-    families={f.name for f in font_manager.fontManager.ttflist}
-    font=next((name for name in ("Malgun Gothic","Noto Sans CJK KR","NanumGothic","AppleGothic") if name in families),"DejaVu Sans")
-    plt.rcParams.update({"font.family":font,"axes.unicode_minus":False,"svg.fonttype":"path"})
-    ordered=scores.sort_values("관측 처리비율 R_r(%)")
-    fig,ax=plt.subplots(figsize=(11,8)); y=np.arange(len(ordered)); h=.36
-    ax.barh(y-h/2,ordered["관측 처리비율 R_r(%)"],h,label="관측 R",color="#315b96")
-    ax.barh(y+h/2,ordered["전국 고정가중 표준화 S_r(%)"],h,label="표준화 S",color="#127c80")
-    ax.set_yticks(y,ordered.시도);ax.set_xlabel("처리비율 (%)");ax.set_title("관측 비율 R과 전국 고정 가중 표준화 비율 S",loc="left",fontweight="bold");ax.legend();ax.grid(axis="x",alpha=.2);ax.set_axisbelow(True)
-    for ext in ("png","svg"):fig.savefig(figure_dir/f"regional_scores.{ext}",dpi=160,bbox_inches="tight")
-    plt.close(fig)
-    pivot=contributions.pivot(index="시도",columns="재질",values="R-S 기여도(%p)").reindex(ordered.시도)
-    fig,ax=plt.subplots(figsize=(11,8));bottom_pos=np.zeros(len(pivot));bottom_neg=np.zeros(len(pivot))
-    colors=["#127c80","#315b96","#d39745","#9a5973"]
-    for material,color in zip(pivot.columns,colors):
-        vals=pivot[material].to_numpy();pos=np.maximum(vals,0);neg=np.minimum(vals,0)
-        ax.barh(pivot.index,pos,left=bottom_pos,label=material,color=color);ax.barh(pivot.index,neg,left=bottom_neg,color=color)
-        bottom_pos+=pos;bottom_neg+=neg
-    ax.axvline(0,color="#344",linewidth=.8);ax.set_xlabel("기여도 (%p)");ax.set_title("재질별 구성 차이 기여도 (합계 = R-S)",loc="left",fontweight="bold");ax.legend(ncol=2);ax.grid(axis="x",alpha=.2);ax.set_axisbelow(True)
-    for ext in ("png","svg"):fig.savefig(figure_dir/f"regional_contributions.{ext}",dpi=160,bbox_inches="tight")
-    plt.close(fig)
-    methods=["전국 발생량 비중(기준)","17개 시도 재질비중 평균","4재질 균등","해당 시도 제외 전국 비중"]
-    wide=sensitivity.pivot(index="시도",columns="가중치 기준",values="표준화 처리비율(%)").reindex(ordered.시도)[methods]
-    fig,ax=plt.subplots(figsize=(10,8));im=ax.imshow(wide.to_numpy(),aspect="auto",cmap="RdYlBu_r")
-    ax.set_yticks(np.arange(len(wide)),wide.index);ax.set_xticks(np.arange(len(methods)),["전국","지역 평균","균등","지역 제외"],rotation=20,ha="right");ax.set_title("가중치 선택에 따른 표준화 점수 민감도",loc="left",fontweight="bold")
-    fig.colorbar(im,ax=ax,label="S (%)");fig.tight_layout()
-    for ext in ("png","svg"):fig.savefig(figure_dir/f"regional_weight_sensitivity.{ext}",dpi=160,bbox_inches="tight")
-    plt.close(fig)
+def _save_static(scores, contributions, sensitivity, figure_dir, output):
+    titles = {}
+
+    def save(fig, name, data, title, limitations):
+        caption = FigureCaption(title=title, source=SOURCE, period=PERIOD, limitations=limitations,
+                                number=f"R-{len(titles) + 1}")
+        export_figure(fig, figure_dir / name, data=data, caption=caption, output_root=output)
+        titles[name] = title
+
+    ordered = scores.sort_values(OBSERVED)
+    with paper_style():
+        fig, ax = new_chart(height_mm=145)
+        dumbbell(ax, ordered["시도"], ordered[OBSERVED], ordered[STANDARDIZED])
+        label_axes(ax, "물질재활용 처리비율 (%)", "시도", horizontal=True)
+        ax.set_xlim(0, 100)
+        save(fig, "regional_scores", ordered[["시도", OBSERVED, STANDARDIZED]],
+             "시도별 관측 R과 표준화 S의 비교", RATE_LIMIT)
+
+        pivot = contributions.pivot(index="시도", columns="재질", values="R-S 기여도(%p)").reindex(
+            index=ordered["시도"], columns=MATERIALS)
+        fig, ax = new_chart(height_mm=150)
+        stacked_barh(ax, pivot, styles=lambda material, _: (MATERIAL_COLORS[material], MATERIAL_HATCHES[material]))
+        ax.axvline(0, color="#454545", linewidth=0.8)
+        label_axes(ax, "재질별 구성 차이 기여도 (%p)", "시도", horizontal=True)
+        save(fig, "regional_contributions", contributions[["시도", "재질", "R-S 기여도(%p)"]],
+             "시도별 구성 차이 R−S에 대한 재질별 기여도",
+             "재질별 기여도의 합이 R−S입니다. 구성비와 처리비율의 산술적 분해입니다.")
+
+        wide = sensitivity.pivot(index="시도", columns="가중치 기준", values="표준화 처리비율(%)").reindex(
+            index=ordered["시도"], columns=list(WEIGHT_METHODS))
+        endpoints = pd.DataFrame({"가중치별 최솟값(%)": wide.min(axis=1),
+                                  "가중치별 최댓값(%)": wide.max(axis=1),
+                                  "전국 기준점(%)": wide.iloc[:, 0]})
+        fig, ax = new_chart(height_mm=145)
+        interval(ax, endpoints.index, endpoints.iloc[:, 0], endpoints.iloc[:, 1],
+                 centers=endpoints.iloc[:, 2], center_label="전국 기준")
+        label_axes(ax, "표준화 처리비율 S (%)", "시도", horizontal=True)
+        ax.set_xlim(0, 100)
+        save(fig, "regional_weight_sensitivity", endpoints.reset_index(),
+             "가중치 선택에 따른 시도별 표준화 처리비율 범위",
+             "선분은 네 가지 가중치에서 계산한 최솟값과 최댓값입니다. 표본 불확실성은 추정하지 않았습니다.")
+
+        rates = contributions.pivot(index="시도", columns="재질", values="관측 처리비율 p_rm(%)").reindex(
+            index=ordered["시도"], columns=MATERIALS)
+        fig, ax = new_chart(height_mm=155)
+        heatmap(ax, rates, colorbar_label="물질재활용 처리비율 (%)", annotate=True)
+        ax.set(xlabel="재질", ylabel="시도")
+        save(fig, "regional_material_rates", contributions[["시도", "재질", "관측 처리비율 p_rm(%)"]],
+             "시도와 재질별 관측 물질재활용 처리비율", RATE_LIMIT)
+
+        ranks = sensitivity.pivot(index="시도", columns="가중치 기준", values="순위(높은 값=1)").loc[:, list(WEIGHT_METHODS)]
+        ranks = ranks.sort_values(ranks.columns[0], kind="stable")
+        fig, ax = new_chart(height_mm=145)
+        slope(ax, np.arange(len(WEIGHT_METHODS)), {name: row.to_numpy() for name, row in ranks.iterrows()},
+              labels=list(WEIGHT_METHODS.values()))
+        label_axes(ax, "가중치 기준", "시도 순위 (높은 비율=1위)")
+        final_method = ranks.columns[-1]
+        endpoint = len(WEIGHT_METHODS) - 1
+        ax.set(xlim=(-0.18, endpoint + 0.56), ylim=(len(ranks) + 0.5, 0.5))
+        ax.set_yticks([1, 5, 9, 13, 17])
+        for rank, tied_regions in ranks.groupby(final_method):
+            ax.annotate("·".join(tied_regions.index), (endpoint, rank), xytext=(6, 0),
+                        textcoords="offset points", ha="left", va="center", fontsize=9)
+        save(fig, "regional_weight_ranks", sensitivity[["시도", "가중치 기준", "순위(높은 값=1)"]],
+             "가중치 선택에 따른 시도별 처리비율 순위 변화",
+             "순위는 네 가지 가중치별 표준화 처리비율을 내림차순으로 비교합니다. 정책 성과 순위는 산정하지 않았습니다.")
+    return titles
 
 
 def _md_table(frame):
@@ -130,7 +180,7 @@ def run(root=ROOT, output_root=None):
     for name,fig in figs.items():
         fig.write_json(figures/f"{name}.json")
         fig.write_html(figures/f"{name}.html",include_plotlyjs=True)
-    _save_static(scores,contributions,sensitivity,figures)
+    static_titles = _save_static(scores, contributions, sensitivity, figures, output)
     generated=datetime.now(ZoneInfo("Asia/Seoul")).isoformat(timespec="seconds")
     data_manifest={}
     code_files=[root/path for path in ("configs/regional_indicator.yaml","configs/regional_recycling_sources.yaml",
@@ -178,7 +228,7 @@ def run(root=ROOT, output_root=None):
     manifest={"title":TITLE,"generated_at":generated,"status":"complete","summary":summary,
               "reproduction_command":r".\.venv\Scripts\python scripts/run_regional_indicator.py --year 2024 --level sido",
               "tables":{key:f"tables/regional_indicator/{key}.csv" for key in files},
-              "figures":{name:f"figures/regional_indicator/{name}.png" for name in ("regional_scores","regional_contributions","regional_weight_sensitivity")},
+              "figures":{name:f"figures/regional_indicator/{name}.png" for name in static_titles},
               "inference_status":inference["status"]}
     (report/"manifest.json").write_text(json.dumps(manifest,ensure_ascii=False,indent=2,allow_nan=False)+"\n",encoding="utf-8")
     weights_display=weights.copy();weights_display["전국 발생량 가중치"]*=100;weights_display=weights_display.rename(columns={"전국 발생량 가중치":"전국 발생 비중(%)"})
@@ -187,6 +237,13 @@ def run(root=ROOT, output_root=None):
         svg_name={"scores":"regional_scores","contributions":"regional_contributions","weight_sensitivity":"regional_weight_sensitivity"}[name]
         fragment=pio.to_html(fig,full_html=False,include_plotlyjs=True if not sections else False)
         sections.append(f'<section><h2>{html.escape(fig.layout.title.text)}</h2>{fragment}<p><a href="../../tables/regional_indicator/{name}.csv">관련 CSV</a> · <a href="../../figures/regional_indicator/{svg_name}.svg">SVG</a></p></section>')
+    publication = "../../final/figures/regional_indicator"
+    static_links = "".join(
+        f'<li>{html.escape(title)} · <a href="{publication}/{name}.pdf">PDF</a> · '
+        f'<a href="{publication}/{name}.csv">CSV</a> · <a href="{publication}/{name}.md">캡션</a></li>'
+        for name, title in static_titles.items()
+    )
+    sections.append(f"<section><h2>논문용 그림</h2><ul>{static_links}</ul></section>")
     # The report deliberately separates the verified 17-region indicator from the incomplete policy join.
     inference_html=""
     if inference["status"]=="computed":
@@ -206,6 +263,10 @@ def run(root=ROOT, output_root=None):
     md.extend(["\n## 지역별 가중치 안정성\n",f"불안정 기준은 점수 범위 {thresholds.get('score_span_pp',5.0)}%p 초과 또는 순위 범위 {thresholds.get('rank_span',3)} 초과입니다. 이는 가중치 민감성 경고선이며 통계적 유의성 기준이 아닙니다.\n",_md_table(stability),"\n## 시군구·정책 자료 상태\n",note,"\n## 재현\n",f"`{manifest['reproduction_command']}`","\n출처: [KOSIS 2024 생활폐기물 통계](https://kosis.kr/statHtml/statHtml.do?orgId=106&tblId=DT_106N_29_2020005), [한국폐기물협회 2024 전국 통계 원문](https://kwaste.or.kr/data/01.php).\n","## 한계\n","- 대응 4품목만 포함하며 복합·영농폐기물 등은 제외했습니다. 처리비율 분자는 물질재활용 처리량이고 최종 재생원료 생산량이 아닙니다.\n- 표준화는 관측 처리비율의 구성만 고정합니다. 지역 간 시설·반입·반출·집계경계·정책 차이는 통제하지 않습니다.\n- 민감도 기준은 전국 발생비중, 시도별 재질구성 평균, 균등, 해당 시도를 제외한 전국 구성입니다. 순위 변화는 가중치 선택에 대한 설명이지 정책 우열이 아닙니다.\n- 시도 17개는 관측 전수 집계입니다. p값과 신뢰구간은 모델 가정에 의존하고 인과효과나 외적 타당성을 입증하지 않습니다.\n- 정책 시행지역·대상범위의 공식 자료가 없으므로 정책별 비교는 하지 않습니다.\n"])
     if summary["law_linkage_verified"]:
         md.extend(["\n## 법령 조문 근거\n","[조문 근거 CSV](../../tables/regional_indicator/ordinance_article_evidence.csv)는 법령명·버전 일련번호·조문 위치·공식 원문 링크·원문 해시를 보존합니다. 재질·수거방식의 언급은 검토 단서이며 운영정책의 시행 증거가 아닙니다.\n"])
+    md.extend(["\n## 논문용 그림\n", *(
+        f"- {title} · [PDF]({publication}/{name}.pdf) · [CSV]({publication}/{name}.csv) · [캡션]({publication}/{name}.md)"
+        for name, title in static_titles.items()
+    )])
     md.extend(followup_md)
     (report/"report.md").write_text("\n".join(md)+"\n",encoding="utf-8")
     weights_html=weights_display.to_html(index=False,float_format=lambda x:f"{x:.3f}")
@@ -216,6 +277,7 @@ def run(root=ROOT, output_root=None):
     if summary["law_linkage_verified"]:
         body=body.replace("<footer>",'<section><h2>법령 조문 근거</h2><p><a href="../../tables/regional_indicator/ordinance_article_evidence.csv">조문 근거 CSV</a>에서 법령 버전·조문 위치·공식 원문·해시를 확인할 수 있습니다. 조문 언급을 실제 운영정책의 증거로 환산하지 않습니다.</p></section><footer>')
     page='<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+TITLE+'</title><style>body{margin:0;background:#f3f6f5;color:#172e35;font:16px/1.65 "Malgun Gothic",sans-serif}header,main{max-width:1200px;margin:auto;padding:28px}header{padding-top:44px}section{background:white;border:1px solid #dbe5e4;border-radius:12px;margin:22px 0;padding:24px;overflow:auto}h1{font-size:32px}table{border-collapse:collapse;font-size:12px;display:block;overflow:auto;max-height:480px}td,th{padding:7px;border-bottom:1px solid #e1e8e7;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#eef4f3}a{color:#126c78}footer{max-width:1200px;margin:auto;padding:24px;color:#52666c}</style>'+body+'</html>'
+    page = page.replace('"Malgun Gothic",sans-serif', KOREAN_CSS_FONT_STACK)
     (report/"index.html").write_text(page.replace("<footer>", followup_html + "<footer>"),encoding="utf-8")
     manifest["artifacts"]={str(path.relative_to(output)).replace("\\","/"):{"sha256":hashlib.sha256(path.read_bytes()).hexdigest(),"bytes":path.stat().st_size}
         for base in (tables,figures,report) for path in sorted(base.iterdir()) if path.is_file() and path.name!="manifest.json"}

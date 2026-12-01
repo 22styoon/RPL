@@ -79,6 +79,14 @@ python -m venv .venv
 
 기본 종합 보고서 실행은 기존 통계 보고서와 별도 지역 분석 보고서를 모두 재생성합니다. 기존 통계 보고서만 필요하면 `run_statistical_analysis.py --skip-regional-indicator`를 사용합니다. 지역 표 원본을 다시 준비하려면 `scripts/prepare_regional_recycling.py --year 2024`를 실행합니다. 수집은 필요할 때만 명시적으로 수행합니다.
 
+### 논문 및 발표용 그림
+
+`run_statistical_analysis.py` 실행 후 [그림 목록](outputs/final/figures/README.md)을 열면 보고서별 정적 그림과 캡션을 찾을 수 있습니다. 각 묶음에는 600 DPI PNG, 글자를 경로로 변환한 SVG, TrueType 글꼴을 포함한 벡터 PDF, 그래프 원자료 CSV, Markdown 캡션, 출처·설정·수치 파일 해시를 담은 JSON이 있습니다. 기존 보고서의 링크와 Plotly 그래프도 함께 생성됩니다.
+
+Matplotlib은 Noto Sans KR의 TrueType 배포본, 나눔고딕, 맑은 고딕 순으로 탐색합니다. Linux와 macOS에서 해당 글꼴을 설치하거나 `RPL_KOREAN_FONT`에 설치한 TTF 경로를 지정할 수 있습니다. 글리프가 없는 경우 그림 생성을 중단하고 원인을 표시합니다. 수식에는 STIX를 사용합니다.
+
+시군구 지도에는 GeoPandas와 검증된 2024년 경계 자료가 필요합니다. `python -m pip install -r requirements-gis.txt`로 GIS 의존성을 설치한 뒤 기본 경로에 경계와 감사 증빙을 연결합니다. [GIS 경계 입력과 감사 방법](docs/regional_operating_policy_and_gis_2026-11-22.md#gis-경계-감사)
+
 ```powershell
 .\.venv\Scripts\python scripts/collect_regional_recycling.py --source kr_waste_2024_detail --year 2024 --dry-run
 .\.venv\Scripts\python scripts/collect_regional_recycling.py --source kr_admin_codes_2024 --year 2024 --dry-run

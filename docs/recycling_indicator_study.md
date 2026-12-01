@@ -65,7 +65,7 @@ RPL 연구안 v1 · 2026-11-16 · 문헌·공식 기준 검토와 기존 실데�
 | [영국 Defra](https://www.gov.uk/government/statistics/uk-waste-data/uk-statistics-on-waste) | Waste from households, municipal, total waste가 별도 | 계열별 재활용·퇴비화 등, 방법 변경 주석 | 잉글랜드와 UK, 회계연도와 역년, 바닥재 금속 포함 등을 확인 |
 | [UNEP SDG 12.5.1](https://sdgs.unep.org/article/indicator-1251) | 발생량과 재활용량의 귀속을 맞추는 접근 | 수입·수출 조정, 유기물 경로 포함 | 수출 목적 물량과 검증된 최종 산출 귀속량의 차이 확인 |
 
-![싱가포르 2024년 공식 물량을 전체와 일부 폐기물 범주를 제외한 두 범위로 재계산한 막대그래프](figures/recycling_indicator_study/nea_scope.png)
+![싱가포르 2024년 공식 물량을 전체 범위와 두 제외 범위로 재계산한 막대그래프](figures/recycling_indicator_study/nea_scope.png)
 
 **그림 2 · 싱가포르 NEA 2024 공식통계로 재계산.** 전체가 49.95%, 건설·해체 제외 시 44.03%, 건설·해체와 사용 슬래그 제외 시 42.99%다. 각 범주의 발생량과 보고 재활용량을 함께 빼서 집계 범위만 바꿀 때의 차이를 보여준다. [NEA 원표](https://www.nea.gov.sg/our-services/waste-management/waste-statistics-and-overall-recycling)
 
@@ -116,7 +116,7 @@ F/G = (C/G) × (I/C) × (F/I)
 
 이 항등식은 C·I·F가 동일 코호트·물질 기준이고 누락 경로 없이 연결될 때 성립한다. 경로가 여러 개면 경로별 최종 산출을 합산하고 재순환 경로를 제거한다. 이것은 물질흐름의 회계 관계다. 수거율을 정책으로 1% 높였을 때 최종 산출이 얼마 늘어나는지에 대한 인과 추정식은 아니다.
 
-![100톤 발생, 70톤 수거, 56톤 공정 투입, 42톤 최종 재생물질의 가상 질량 흐름](figures/recycling_indicator_study/mass_flow.png)
+![100톤 발생, 70톤 수거, 56톤 공정 투입, 42톤 최종 재생물질과 단계별 분기를 나타낸 가상 질량 흐름](figures/recycling_indicator_study/mass_flow.png)
 
 **그림 4 · 가상 물질흐름.** 수거율은 70/100=70%, 공정 수율은 42/56=75%, 최종 회수율은 42/100=42%다. 각 지표가 같은 흐름에서 어느 두 지점을 짝짓는지 보여준다.
 
@@ -132,7 +132,7 @@ F/G = (C/G) × (I/C) × (F/I)
 
 지표를 기존 국가 순위와 가장 비슷하게 만들거나 p값이 작아지도록 가중치를 맞추지 않는다. PCA나 엔트로피 가중치도 정책 목적에 맞는 중요도를 자동 발견하는 방법은 아니다. 가중치 변경에 민감하면 점수와 재질별 프로필을 우선 제시하고 단일 서열을 줄인다.
 
-![공통 가중치 허용 범위별로 비교 방향이 유지되거나 달라질 수 있는 136개 시도 쌍을 표시한 누적 막대그래프](figures/recycling_indicator_study/weight_pair_counts.png)
+![공통 가중치 허용 범위별로 비교 방향이 유지되거나 달라질 수 있는 136개 시도 쌍을 표시한 누적 가로 막대그래프](figures/recycling_indicator_study/weight_pair_counts.png)
 
 **그림 6 · KOSIS 2024 처리통계의 후속 검증.** 같은 136개 지역쌍에서 허용하는 공통 구성의 범위를 넓히면 방향이 유지되는 쌍이 123개, 118개, 83개로 줄어든다. 가중치를 한 번 고르는 것과 허용하는 모든 가중치에서 결론을 확인하는 것의 차이를 보여준다. [가중치 전체 범위 검증](indicator_weight_robustness_2026-11-19.md)
 
@@ -168,7 +168,7 @@ S ∈ [100Σw*L/G, 100Σw*U/G]
 
 ## 5. 실제 자료와 설명 사례의 시각화 설계
 
-실행 명령은 `python scripts/run_recycling_indicator.py`다. 보고서·각 그래프의 PNG/SVG·대화형 HTML·숫자 CSV·입력/코드 SHA-256을 한 번에 생성한다. 그래프의 ‘실제 행정통계’, ‘문헌 사례’, ‘가상 설명’ 표시는 분석표와 함께 보존한다.
+실행 명령은 `python scripts/run_recycling_indicator.py`다. 보고서, 대화형 HTML, 분석표와 입력·코드 SHA-256을 한 번에 생성한다. `outputs/final/figures/recycling_indicator/`에는 각 그림의 600 DPI PNG, 벡터 SVG/PDF, 그림 원자료 CSV, Markdown 캡션, 출처 및 생성 정보 JSON을 저장한다. 이 문서의 미리보기는 `python scripts/build_recycling_study_figures.py`로 갱신한다.
 
 이 문서에 삽입한 그래프의 원본 수치는 보고서 생성 후 `outputs/tables/recycling_indicator/`의 동일한 이름의 CSV에서 확인할 수 있다. 인과 도식의 경로와 설명은 같은 폴더의 `causal_edges.csv`에 있다.
 

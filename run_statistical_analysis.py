@@ -8,7 +8,7 @@ def main(argv=None):
     for stream in (sys.stdout,sys.stderr):
         if hasattr(stream,"reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    parser=argparse.ArgumentParser(description="RPL 실제 통계 분석·CSV·PNG/SVG·대화형 보고서")
+    parser=argparse.ArgumentParser(description="RPL 통계분석·논문용 그림·대화형 보고서")
     parser.add_argument("--output-root",type=Path,default=ROOT/"outputs")
     parser.add_argument("--refresh-external",action="store_true",help="분석 전 Eurostat·NEA·EPA 공식 자료 재수집")
     parser.add_argument("--skip-regional-indicator",action="store_true",help="별도 2024 시도 R/S 표준화 보고서 생성을 생략")
@@ -32,7 +32,10 @@ def main(argv=None):
         if sigungu_input.exists():
             from src.analysis.sigungu_indicator_report import run as run_sigungu
             regional_sigungu=run_sigungu(output_root=args.output_root)
+    from src.visualization.export import write_figure_catalog
+    _, catalog = write_figure_catalog(args.output_root)
     print(json.dumps({"status":manifest["status"],"analysis_count":manifest["analysis_count"],
+        "publication_figures":str(catalog),
         "report":str(args.output_root/"reports/statistical_analysis/index.html"),
         "markdown":str(args.output_root/"reports/statistical_analysis/report.md"),
         "recycling_indicator":str(args.output_root/"reports/recycling_indicator/index.html"),

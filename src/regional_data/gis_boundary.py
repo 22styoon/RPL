@@ -334,8 +334,8 @@ def propose_gis_crosswalk(root, boundary, *, code_namespace="sgis", code_field="
     return sorted(rows, key=lambda row: row["gis_code"])
 
 
-def assess_gis_boundary(root=ROOT, *, manifest_path=None, compare_manifest_path=None):
-    """Verify one snapshot, optionally comparing two dates of the same series."""
+def assess_gis_boundary(root=ROOT, *, manifest_path=None, compare_manifest_path=None, include_polygons=False):
+    """Verify dated geometry and optionally return polygons projected to EPSG:5179."""
     root = Path(root).resolve()
     path = (root / (manifest_path or DEFAULT_MANIFEST)).resolve()
     pending = {"status": "source_pending", "verified": False, "geometry_assessed": False,
@@ -365,6 +365,8 @@ def assess_gis_boundary(root=ROOT, *, manifest_path=None, compare_manifest_path=
         return dict(pending, status="snapshot_verified", verified=True, geometry_assessed=True, summary=summary), polygons
 
     result, polygons = assess(path)
+    if result["verified"] and include_polygons:
+        result["polygons"] = polygons
     if not result["verified"] or compare_manifest_path is None:
         return result
     second, other_polygons = assess((root / compare_manifest_path).resolve())
