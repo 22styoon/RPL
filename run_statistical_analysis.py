@@ -36,6 +36,8 @@ def main(argv=None):
         "report":str(args.output_root/"reports/statistical_analysis/index.html"),
         "markdown":str(args.output_root/"reports/statistical_analysis/report.md"),
         "recycling_indicator":str(args.output_root/"reports/recycling_indicator/index.html"),
+        "jeju_recycling_center":str(args.output_root/manifest["jeju_case"]["report"]) if "jeju_case" in manifest else None,
+        "suwon_recycling_stations":str(args.output_root/manifest["suwon_case"]["report"]) if "suwon_case" in manifest else None,
         "regional_indicator":str(args.output_root/"reports/regional_indicator/index.html") if regional else None,
         "regional_sigungu_indicator":str(args.output_root/"reports/regional_indicator_sigungu/index.html") if regional_sigungu else None},ensure_ascii=False,indent=2))
     return 0

@@ -20,6 +20,14 @@ python scripts/run_regional_indicator.py --year 2024 --level sigungu
 
 보고서 **운영정책과 자체 성과**에서 결과를 보고, CSV에서 운영·실적의 공식 URL과 본문 위치를 확인할 수 있다. `operating_policy_household_join_exclusions.csv`에 연간 생활폐기물과 결합하지 않은 근거를 기록한다.
 
+## 제주시 재활용도움센터
+
+제공 문서의 2022~2024년 6품목 수거량은 센터 자체 운영의 관측 실적이다. 2026년 11월 운영 기준과 채용 집계를 별도로 표시한다. 해당 센터 채널을 시군구 전체 연간 생활폐기물의 처리단계 관측과 연결할 근거가 부족하므로 기존 엄격 결합 건수는 그대로 유지한다. [운영 방식, 수거 실적 및 측정범위](jeju_recycling_center_case.md)
+
+## 수원시 자원순환역·에코스테이션
+
+수원시 정보공개 자료는 2024년 12월 시설 명부와 2024년에 두 유형에서 수거한 네 품목의 합산 부피를 제시한다. 시설 개방시간과 도우미 근무시간을 각각 표시한다. 구로·제주·수원을 운영 구조로 비교하되 성과는 각자의 측정 단계와 단위를 유지한다. 수거 부피에 시군구 전체 성과를 결합할 근거는 부족하다. [운영정책 비교 및 원문 절별 출처](suwon_recycling_stations_case.md)
+
 ## GIS 경계 감사
 
 MOIS 2024년 12개월 코드·명칭과 229개 폐기물 통계지역 목록을 대조 기준으로 사용한다. 교육부 데이터 목록에 보존된 공공데이터포털 파일은 2023년 통계와 2024년 경계를 담고 있다. 이 ZIP에서 2024년 2분기 시군구 경계의 도형 252개를 추출했다. 모든 도형의 `BASE_DATE`는 2024년 6월 30일이며, 좌표계는 EPSG:5179다. [2024년 경계 보존 목록](https://data.edmgr.kr/dataView.do?id=www-data-go-kr-data-filedata-15129688) · [공공데이터포털 원본 ZIP](https://www.data.go.kr/cmm/cmm/fileDownload.do?atchFileId=FILE_000000003169215&fileDetailSn=1&insertDataPrcus=N)

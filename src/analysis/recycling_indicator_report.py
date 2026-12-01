@@ -17,6 +17,8 @@ from src.model import ROOT
 from .standardization import compute_standardization
 from .recycling_indicator import BOUNDARY, evaluate_rates, pool_three_years
 from .indicator_robustness import build_robustness_tables, DOMAIN_LABELS
+from .jeju_recycling_center import CASE_ID as JEJU_CASE_ID, JOIN_NOTE, load_case as load_jeju_case
+from .jeju_report import case_report_path
 
 TITLE = "재활용률은 같은 것을 측정하고 있는가?"
 COLORS = ["#25657d", "#c17b36", "#367c68", "#856394"]
@@ -389,6 +391,16 @@ def run(root=ROOT, output_root=None):
                "final_output_country_comparison": "not_identified", "policy_causal_effect": "not_estimated",
                "robust_nonreversal_pairs": {name:int(robustness.loc[name,"nonreversal_pairs"]) for name in DOMAIN_LABELS},
                "pair_count":int(robustness.pair_count.iloc[0]), "latest_evidence_check":"2026-11-19"}
+    jeju = load_jeju_case(root)
+    jeju_note = ""
+    if jeju is not None:
+        summary["jeju_case"] = {"measurement_stage": jeju.summary["measurement_stage"], "source_title": jeju.source_title}
+        source = html.escape(jeju.source_title)
+        linked_report = case_report_path(root, output, jeju)
+        link = f'<p><a href="../{JEJU_CASE_ID}/index.html">제주시 사례 보고서</a></p>' if linked_report else ""
+        jeju_note = (f'<section class="section"><h2>측정 단계 사례: 제주시 재활용도움센터</h2>'
+                     f'<p>2022~2024년 센터 6품목의 수거량 C를 보고한 행정자료입니다. {html.escape(JOIN_NOTE)}</p>'
+                     f'<p>출처 · {source} 2쪽</p>{link}</section>')
     generated = datetime.now(ZoneInfo("Asia/Seoul")).isoformat(timespec="seconds")
     template = Template((root / "docs/indicator_report_template.html").read_text(encoding="utf-8"))
     page = template.substitute(title=html.escape(TITLE), generated=generated, source_count=len(sources),
@@ -398,14 +410,15 @@ def run(root=ROOT, output_root=None):
         box_pairs=summary["robust_nonreversal_pairs"]["reference_box"],
         simplex_pairs=summary["robust_nonreversal_pairs"]["all_simplex"],
         causal_image="data:image/svg+xml;base64," + base64.b64encode((figures / "causal_dag.svg").read_bytes()).decode("ascii"),
-        charts="\n".join(sections), sources="\n".join(cards))
+        charts="\n".join(sections), sources="\n".join(cards), jeju_note=jeju_note)
     (report / "index.html").write_text(page, encoding="utf-8")
     code = [root / path for path in ["src/analysis/recycling_indicator.py", "src/analysis/recycling_indicator_report.py",
         "src/analysis/standardization.py", "scripts/run_recycling_indicator.py", "docs/recycling_indicator_study.md",
         "docs/indicator_data_contract.md", "docs/indicator_report_template.html", "data/indicator_sources.json",
         "data/indicator_followup_sources.json","docs/indicator_followup_evidence_2026-11-19.md",
         "docs/indicator_weight_robustness_2026-11-19.md","src/analysis/weight_robustness.py","src/analysis/indicator_robustness.py"]]
-    files = [{"path": path.relative_to(root).as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in [*inputs, *code]]
+    jeju_inputs = [*jeju.inputs, root / "src/analysis/jeju_recycling_center.py"] if jeju is not None else []
+    files = [{"path": path.relative_to(root).as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in [*inputs, *code, *jeju_inputs]]
     artifacts = {path.relative_to(output).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for directory in [report, figures, tables_dir] for path in sorted(directory.iterdir())
                  if path.is_file() and path.name != "manifest.json"}
