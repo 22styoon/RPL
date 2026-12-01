@@ -69,10 +69,11 @@ def gis_note(gis):
     return "GIS 검증 보류 (" + gis["status"] + "). " + " / ".join(gis["reasons"])
 
 
-def followup_report(root, tables, summary, files):
+def followup_report(root, tables, summary, files, *, gis=None):
     """Expose results and CSV lineage in both offline report formats."""
     evidence = program_evidence(root)
-    gis = assess_gis_boundary(root)
+    if gis is None:
+        gis = assess_gis_boundary(root)
     summary.update(program_summary(evidence))
     summary["gis_boundary_status"] = gis["status"]
     summary["gis_boundary_verified"] = gis["verified"]

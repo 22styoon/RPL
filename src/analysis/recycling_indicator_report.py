@@ -14,6 +14,11 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 from src.model import ROOT
+from src.visualization.charts import dumbbell, interval, label_axes, new_chart, sankey, stacked_barh
+from src.visualization.export import FigureCaption, export_figure
+from src.visualization.fonts import KOREAN_CSS_FONT_STACK
+from src.visualization.palette import SERIES_COLORS, SERIES_HATCHES
+from src.visualization.style import paper_style
 from .standardization import compute_standardization
 from .recycling_indicator import BOUNDARY, evaluate_rates, pool_three_years
 from .indicator_robustness import build_robustness_tables, DOMAIN_LABELS
@@ -210,119 +215,181 @@ CHARTS = {
 }
 
 
-def save_static(tables, directory):
-    import matplotlib
-    matplotlib.use("Agg")
-    import matplotlib.pyplot as plt
-    from matplotlib import font_manager
-    from matplotlib.patches import FancyBboxPatch, FancyArrowPatch
-    families = {font.name for font in font_manager.fontManager.ttflist}
-    font = next((name for name in ["Malgun Gothic", "Noto Sans CJK KR", "NanumGothic", "AppleGothic"] if name in families), "DejaVu Sans")
-    plt.rcParams.update({"font.family": font, "axes.unicode_minus": False, "svg.fonttype": "path", "font.size": 11})
+STATIC_PERIODS = {
+    "swiss_stages": "스위스 2012년 · 종이·판지",
+    "nea_scope": "싱가포르 2024년 · NEA 원표와 두 범위 변경안",
+    "kosis_energy": "한국 2024년 · 전국 대응 4재질",
+    "regional_scores": "한국 2024년 · 17개 시도 대응 4재질",
+    "composition_example": "2024년을 표기한 가상 국가 A·B · 종이·플라스틱",
+    "time_methods": "가상 3개 연도 · 2022~2024년",
+    "partial_bounds": "2024년을 표기한 가상 국가 A · 종이·플라스틱",
+    "mass_flow": "같은 발생 코호트를 가정한 100 t의 흐름",
+    "jrc_plastics": "EU-27 2022년 플라스틱 · 2025년 발표",
+    "weight_pair_counts": "한국 2024년 · 17개 시도의 모든 136쌍",
+    "weight_pair_matrix": "한국 2024년 · 17개 시도 대응 4재질",
+    "causal_dag": "지역·시장 여건과 측정 정의를 포함한 가설 경로",
+}
 
-    def save(fig, name):
-        for ext in ["png", "svg"]:
-            fig.savefig(directory / f"{name}.{ext}", dpi=180, bbox_inches="tight", facecolor="#faf9f6")
-        plt.close(fig)
 
-    for name, (_, title, label, note, _) in CHARTS.items():
-        fig, ax = plt.subplots(figsize=(11.5, 8.5 if name in ["regional_scores","weight_pair_matrix"] else 5.5))
-        fig.patch.set_facecolor("#faf9f6")
-        ax.set_facecolor("#faf9f6")
-        if name in ["swiss_stages", "composition_example"]:
-            if name == "swiss_stages":
-                wide = tables[name].pivot(index="재질", columns="단계", values="비율(%)").reindex(index=["종이", "판지"], columns=["수거 단계", "재생자원 산출 단계"])
-            else:
-                wide = tables[name].set_index("가상 국가").drop(columns="자료구분")
-            x = np.arange(len(wide))
-            for j, column in enumerate(wide.columns):
-                bars = ax.bar(x + (j - .5) * .32, wide[column], width=.32, color=COLORS[j], label=column)
-                ax.bar_label(bars, fmt="%.1f%%", padding=4)
-            ax.set_xticks(x, wide.index)
-            ax.set_ylim(0, 105)
-            ax.set_ylabel("비율 (%)")
-            ax.legend(loc="upper right")
-        elif name == "regional_scores":
-            part = tables[name].sort_values("전국 고정가중 표준화 S_r(%)")
-            y = np.arange(len(part))
-            ax.hlines(y, part["공통 가중치 대안 최솟값(%)"], part["공통 가중치 대안 최댓값(%)"], color="#b8c1c1", linewidth=5, label="공통 가중치 3안 범위")
-            ax.scatter(part["관측 처리비율 R_r(%)"], y, color=COLORS[0], s=25, label="실제 구성 처리비율 R", zorder=3)
-            ax.scatter(part["전국 고정가중 표준화 S_r(%)"], y, color=COLORS[1], s=35, marker="D", label="전국 구성 표준화 처리비율 S", zorder=4)
-            ax.set_yticks(y, part.시도)
-            ax.set_xlim(0, 100)
-            ax.set_xlabel("처리비율 (%) · 대안 범위는 신뢰구간이 아님")
-            ax.legend(loc="lower right", fontsize=9)
-        elif name == "partial_bounds":
-            row = tables[name].iloc[0]
-            ax.barh(["가상 A"], [row.S_upper_pct - row.S_lower_pct], left=[row.S_lower_pct], color=COLORS[2], height=.3)
-            ax.text(65, 0, "40–90%\n최종 산출 미확인에 따른 식별구간", ha="center", va="center", color="white", fontweight="bold")
-            ax.set_xlim(0, 100)
-            ax.set_xlabel("표준화 최종 회수율 S (%)")
-        elif name == "weight_pair_matrix":
-            from matplotlib.colors import ListedColormap, BoundaryNorm
-            matrix, order = _pair_matrix(tables)
-            cmap = ListedColormap([COLORS[1],"#edf0ee",COLORS[2]])
-            ax.imshow(matrix,cmap=cmap,norm=BoundaryNorm([-1.5,-.5,.5,1.5],cmap.N))
-            ax.set_xticks(range(len(order)),order,rotation=90)
-            ax.set_yticks(range(len(order)),order)
-            ax.set_xlabel("열 지역 · 초록=행 우세, 주황=열 우세, 회색=역전 가능")
-        elif name == "weight_pair_counts":
-            part=tables[name]
-            bottom=np.zeros(len(part))
-            for column,color in [("비교 방향이 유지되는 쌍",COLORS[2]),("비교 방향이 달라질 수 있는 쌍",COLORS[1])]:
-                bars=ax.bar(part["가중치 범위"],part[column],bottom=bottom,color=color,label=column)
-                ax.bar_label(bars,label_type="center",color="white",fmt="%.0f")
-                bottom+=part[column].to_numpy()
-            ax.set_ylim(0,160); ax.set_ylabel("지역쌍 수 (총 136쌍)"); ax.legend(loc="upper right",fontsize=9)
-        elif name == "jrc_plastics":
-            part=tables[name]
-            bars=ax.bar(["적정 수거 전체\n(재활용 전용 수거 아님)","폐기 후 재활용률\n(EOL)"],part.rate_pct,color=COLORS[:2])
-            ax.bar_label(bars,fmt="%.1f%%",padding=5)
-            ax.set_ylim(0,105); ax.set_ylabel("기관 모형의 보고 비율 (%)")
-        elif name == "mass_flow":
-            values = [100, 70, 56, 42]
-            bars = ax.bar(["발생", "수거", "공정투입", "최종 재생물질"], values, color=[COLORS[0], COLORS[0], COLORS[1], COLORS[2]])
-            ax.bar_label(bars, fmt="%.0f t", padding=5)
-            ax.set_ylim(0, 115)
-            ax.set_ylabel("동일 코호트의 대상물질량 (t)")
-        else:
-            category, value = {"nea_scope": ("범위", "보고량으로 계산한 비율(%)"), "kosis_energy": ("기준", "처리비율(%)"), "time_methods": ("집계 방법", "비율(%)")}[name]
-            part = tables[name]
-            bars = ax.bar(part[category], part[value], color=COLORS[:len(part)])
-            ax.bar_label(bars, fmt="%.2f%%", padding=5)
-            ax.set_ylim(0, 100)
-            ax.set_ylabel("비율 (%)")
-        ax.set_title(title + "\n" + label, loc="left", pad=20, fontweight="bold")
-        ax.spines[["top", "right"]].set_visible(False)
-        ax.grid(axis="x" if name in ["regional_scores", "partial_bounds"] else "y", alpha=.15)
-        ax.set_axisbelow(True)
-        fig.text(.02, .012, "RPL 연구안 v1.1 · 수치 원본은 같은 이름의 CSV · 출처와 해석 범위는 보고서 참조", fontsize=9, color="#596b6c")
-        fig.tight_layout(rect=[0, .04, 1, 1])
-        save(fig, name)
+def _grouped_bars(ax, wide, *, xlabel, ylabel):
+    positions = np.arange(len(wide))
+    width = 0.62 / len(wide.columns)
+    for index, column in enumerate(wide):
+        bars = ax.bar(positions + (index - (len(wide.columns) - 1) / 2) * width,
+                      wide[column], width=width, color=SERIES_COLORS[index],
+                      edgecolor="#303030", linewidth=0.65, hatch=SERIES_HATCHES[index], label=column)
+        ax.bar_label(bars, fmt="%.1f%%", padding=3)
+    ax.set_xticks(positions, wide.index)
+    ax.set(ylim=(0, 105), yticks=np.arange(0, 101, 25))
+    label_axes(ax, xlabel, ylabel)
+    ax.legend(loc="lower center", bbox_to_anchor=(0.5, 1.02), ncols=2, borderaxespad=0)
 
-    fig, ax = plt.subplots(figsize=(13, 6.3))
-    ax.set_xlim(-.7, 5.8)
-    ax.set_ylim(-1.5, 2.1)
-    ax.axis("off")
+
+def _percentage_bars(ax, data, *, labels, xlabel, ylabel, decimals=2):
+    bars = ax.bar(np.arange(len(data)), data, width=0.60, color=SERIES_COLORS[0],
+                  edgecolor="#303030", linewidth=0.65)
+    ax.bar_label(bars, fmt=f"%.{decimals}f%%", padding=3)
+    ax.set_xticks(np.arange(len(data)), labels)
+    ax.set(ylim=(0, 105), yticks=np.arange(0, 101, 25))
+    label_axes(ax, xlabel, ylabel)
+
+
+def _matrix_static(ax, tables):
+    from matplotlib.colors import BoundaryNorm, ListedColormap
+
+    matrix, order = _pair_matrix(tables)
+    cmap = ListedColormap(["#4d4d4d", "#dddddd", "#909090"])
+    mesh = ax.pcolormesh(np.ma.masked_invalid(matrix), cmap=cmap,
+                         norm=BoundaryNorm([-1.5, -.5, .5, 1.5], cmap.N), rasterized=False)
+    ticks = np.arange(len(order)) + .5
+    ax.set_xticks(ticks, order, rotation=90)
+    ax.set_yticks(ticks, order)
+    ax.set_aspect("equal")
+    ax.invert_yaxis()
+    ax.set(xlabel="비교 대상 시도 (열)", ylabel="평가 시도 (행)")
+    ax.grid(False)
+    colorbar = ax.figure.colorbar(mesh, ax=ax, fraction=.047, pad=.035, ticks=[-1, 0, 1])
+    colorbar.set_ticklabels(["열 우세", "역전 가능", "행 우세"])
+    colorbar.set_label("비교 방향")
+    return (
+        pd.DataFrame(matrix, index=pd.Index(order, name="평가 시도 (행)"),
+                     columns=pd.Index(order, name="비교 대상 시도 (열)"))
+        .reset_index().melt(id_vars="평가 시도 (행)", var_name="비교 대상 시도 (열)", value_name="비교 방향 코드")
+    )
+
+
+def _draw_causal(ax, edges):
+    from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+
     pos = {"정책": (0, 0), "수거": (1, 0), "선별": (2, 0), "최종 산출": (3, 0),
-           "1차 원료 대체": (4, 0), "환경영향": (5, 0), "지역·시장 여건": (1.5, 1.3),
+           "1차 원료 대체": (4, 0), "환경영향": (5, 0), "지역·시장 여건": (1.5, 1.25),
            "정의·측정점": (3, -1), "보고 재활용률": (4.5, -1)}
+    alternative = {"지역·시장 여건", "정의·측정점"}
     nodes = {}
     for label, (x, y) in pos.items():
-        color = COLORS[0] if y == 0 else (COLORS[1] if y > 0 else COLORS[2])
-        node = FancyBboxPatch((x - .4, y - .2), .8, .4, boxstyle="round,pad=.025", facecolor=color, edgecolor="none", zorder=3)
-        nodes[label] = node
-        ax.add_patch(node)
-        ax.text(x, y, label, color="white", ha="center", va="center", fontsize=10, zorder=4)
-    for _, row in tables["causal_edges"].iterrows():
-        start, end = pos[row["출발"]], pos[row["도착"]]
-        ax.add_patch(FancyArrowPatch(start, end, patchA=nodes[row["출발"]], patchB=nodes[row["도착"]],
-            arrowstyle="-|>", mutation_scale=14, color="#657e83", shrinkA=3, shrinkB=3,
-            connectionstyle="arc3,rad=.06", zorder=2,
-            linestyle="--" if row["출발"] in ["지역·시장 여건", "정의·측정점"] else "-"))
-    ax.set_title("정책효과와 통계 정의의 효과를 구분한다\n인과 가설 · 화살표는 추정된 효과가 아님", loc="left", fontweight="bold")
-    fig.text(.03, .03, "재질 구성 표준화는 지역·시장 여건의 교란을 제거하지 않는다. 원료 대체와 환경영향은 추가 자료·반사실이 필요하다.", fontsize=10)
-    save(fig, "causal_dag")
+        node = FancyBboxPatch((x - .43, y - .19), .86, .38, boxstyle="round,pad=.02",
+                              facecolor="white" if y else "#dce8ef", edgecolor="#373737",
+                              linewidth=1.2, linestyle="--" if label in alternative else "-", zorder=3)
+        nodes[label] = ax.add_patch(node)
+        ax.text(x, y, label.replace("원료 대체", "원료\n대체").replace("시장 여건", "시장\n여건"),
+                ha="center", va="center", linespacing=1, zorder=4)
+    for start, end in edges[["출발", "도착"]].itertuples(index=False, name=None):
+        ax.add_patch(FancyArrowPatch(pos[start], pos[end], patchA=nodes[start], patchB=nodes[end],
+                                    arrowstyle="-|>", mutation_scale=10, color="#404040", linewidth=1.2,
+                                    linestyle="--" if start in alternative else "-", zorder=2))
+    ax.set(xlim=(-.53, 5.53), ylim=(-1.35, 1.59))
+    ax.set_axis_off()
+
+
+def _draw_static(name, ax, tables):
+    if name == "causal_dag":
+        data = tables["causal_edges"]
+        _draw_causal(ax, data)
+        return data
+    data = tables[name]
+    if name == "swiss_stages":
+        wide = data.pivot(index="재질", columns="단계", values="비율(%)").reindex(
+            index=["종이", "판지"], columns=["수거 단계", "재생자원 산출 단계"])
+        _grouped_bars(ax, wide, xlabel="재질", ylabel="단계별 비율 (%)")
+    elif name == "composition_example":
+        wide = data.set_index("가상 국가").drop(columns="자료구분")
+        _grouped_bars(ax, wide, xlabel="가상 국가", ylabel="최종 회수율 (%)")
+    elif name == "regional_scores":
+        data = data.sort_values("전국 고정가중 표준화 S_r(%)", ascending=False)
+        y = np.arange(len(data))
+        ax.hlines(y, data["공통 가중치 대안 최솟값(%)"], data["공통 가중치 대안 최댓값(%)"],
+                  color="#777777", linewidth=1.3, linestyles="--", label="공통 가중치 3안 범위")
+        dumbbell(ax, data.시도, data["관측 처리비율 R_r(%)"], data["전국 고정가중 표준화 S_r(%)"],
+                 names=("관측 R", "전국 고정가중 S"))
+        ax.set_xlim(0, 100)
+        label_axes(ax, "물질재활용 처리비율 (%)", "시도", horizontal=True)
+        ax.legend(loc="lower center", bbox_to_anchor=(.5, 1.01), ncols=3, borderaxespad=0)
+    elif name == "partial_bounds":
+        row = data.iloc[0]
+        interval(ax, ["A"], [row.S_lower_pct], [row.S_upper_pct])
+        for bound, ha in [(row.S_lower_pct, "right"), (row.S_upper_pct, "left")]:
+            ax.annotate(f"{bound:g}%", (bound, 0), xytext=(0, 7), textcoords="offset points",
+                        ha=ha, va="bottom")
+        ax.set(xlim=(0, 100), ylim=(-.55, .55))
+        label_axes(ax, "표준화 최종 회수율 $S$ (%)", "가상 국가", horizontal=True)
+    elif name == "weight_pair_matrix":
+        data = _matrix_static(ax, tables)
+    elif name == "weight_pair_counts":
+        columns = ["비교 방향이 유지되는 쌍", "비교 방향이 달라질 수 있는 쌍"]
+        stacked_barh(ax, data.set_index("가중치 범위")[columns])
+        for bars in ax.containers:
+            ax.bar_label(bars, fmt="%.0f", label_type="center",
+                         bbox={"facecolor": "white", "edgecolor": "none", "pad": .8})
+        ax.set_xlim(0, 140)
+        label_axes(ax, "비교한 시도 쌍 (쌍)", "가중치 허용 범위", horizontal=True)
+        ax.legend(loc="lower center", bbox_to_anchor=(.5, 1.01), ncols=1, borderaxespad=0)
+    elif name == "jrc_plastics":
+        _percentage_bars(ax, data.rate_pct, labels=["적정 수거 전체\n(처분 경로 포함)", "폐기 후 재활용"],
+                         xlabel="기관 모형의 지표", ylabel="기관 모형의 보고 비율 (%)", decimals=1)
+    elif name == "mass_flow":
+        edges = data.copy()
+        edges[["출발", "도착"]] = edges["경로"].str.split("→", expand=True)
+        sankey(ax, edges, source="출발", target="도착", value="질량(t)",
+               nodes={"발생": (0, 1), "미수거": (1, 0), "수거": (1, 1), "선별잔재": (2, 0),
+                      "공정투입": (2, 1), "공정손실": (3, 0), "최종재생물질": (3, 1)})
+    else:
+        category, value = {"nea_scope": ("범위", "보고량으로 계산한 비율(%)"),
+                           "kosis_energy": ("기준", "처리비율(%)"),
+                           "time_methods": ("집계 방법", "비율(%)")}[name]
+        labels = data[category].str.replace("·사용 ", "·사용\n", regex=False)
+        _percentage_bars(ax, data[value], labels=labels, xlabel=category, ylabel=value.replace("(%)", " (%)"))
+    return data
+
+
+def save_static(tables, directory, *, output_root=None, sources=()):
+    chart_captions = {**CHARTS, "causal_dag": (
+        "12", "정책과 정의 변경은 보고값을 서로 다른 경로로 바꾼다", "연구 설계의 인과 가설",
+        "화살표는 가설이다. 지역·시장 여건의 교란 통제, 원료 대체 및 환경영향 검증에는 추가 자료가 필요하다.",
+        ["VADENBO17", "ZINK17", "CS21"],
+    )}
+    titles = {item["source_id"]: item["title"] for item in sources}
+    heights = {"regional_scores": 145, "weight_pair_matrix": 140, "partial_bounds": 53,
+               "weight_pair_counts": 91, "mass_flow": 75, "causal_dag": 76}
+    with paper_style():
+        for name, (number, title, label, limitations, source_ids) in chart_captions.items():
+            diagram = name in {"mass_flow", "causal_dag"}
+            fig, ax = new_chart(height_mm=heights.get(name, 89))
+            data = _draw_static(name, ax, tables)
+            references = " · ".join(f"{sid} {titles[sid]}" if sid in titles else sid for sid in source_ids)
+            if label.startswith("가상"):
+                origin = "RPL 구성 예시"
+                if references:
+                    origin += f" (방법 참고 {references})"
+            else:
+                origin = references or label
+            if name == "weight_pair_matrix":
+                limitations = ("행·열의 비교 방향은 명도와 범례로 읽는다. "
+                               "CSV의 1은 행 우세, −1은 열 우세, 0은 역전 가능이다. "
+                               "대각선은 자기비교를 제외한다. 최종 회수율·정책 인과효과의 우열은 아니다.")
+            export_figure(fig, Path(directory) / name, data=data,
+                          caption=FigureCaption(number=number, title=title, source=origin,
+                                                period=STATIC_PERIODS[name], limitations=limitations),
+                          output_root=output_root, allow_unlabeled_axes=diagram)
 
 
 def run(root=ROOT, output_root=None):
@@ -343,11 +410,11 @@ def run(root=ROOT, output_root=None):
     (report/"sources.json").write_text(json.dumps(sources,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
     pd.DataFrame(sources).to_csv(tables_dir / "sources.csv", index=False, encoding="utf-8-sig")
     figs = build_figures(tables)
-    save_static(tables, figures)
+    save_static(tables, figures, output_root=output, sources=sources)
     sections = []
     for index, (name, fig) in enumerate(figs.items()):
         number, title, label, note, source_ids = CHARTS[name]
-        fig.update_layout(template="plotly_white", font={"family": "Malgun Gothic, sans-serif"},
+        fig.update_layout(template="plotly_white", font={"family": KOREAN_CSS_FONT_STACK},
                           title={"text": title + "<br><sup>" + label + "</sup>", "font": {"size": 17}},
                           paper_bgcolor="#ffffff", plot_bgcolor="#ffffff", margin={"t": 115, "b": 80},
                           legend={"orientation": "h", "y": 1.08}, meta={"evidence_type": label, "source_ids": source_ids})
@@ -357,7 +424,11 @@ def run(root=ROOT, output_root=None):
                                div_id="indicator-" + name, config={"displaylogo": False, "responsive": True})
         references = " · ".join(f'<a href="#source-{sid}">{html.escape(sid)}</a>' for sid in source_ids)
         prefix = "../../figures/recycling_indicator/" + name
-        sections.append(f'<section id="{name}" class="chart"><p class="eyebrow">FIGURE {number} · {html.escape(label)}</p><h2>{html.escape(title)}</h2>{fragment}<p>{html.escape(note)} {references}</p><details><summary>수치·단위·정적 그림 다운로드</summary><p><a href="../../tables/recycling_indicator/{name}.csv">CSV</a> · <a href="{prefix}.png">PNG</a> · <a href="{prefix}.svg">SVG</a></p>{tables[name].to_html(index=False, na_rep="미확인", float_format=lambda v: f"{v:,.3f}")}</details></section>')
+        downloads = " · ".join(f'<a href="{prefix}.{extension}">{label}</a>' for extension, label in (
+            ("png", "PNG"), ("svg", "SVG"), ("pdf", "PDF"), ("csv", "그림 원자료"),
+            ("md", "캡션"), ("metadata.json", "생성 정보"),
+        ))
+        sections.append(f'<section id="{name}" class="chart"><p class="eyebrow">FIGURE {number} · {html.escape(label)}</p><h2>{html.escape(title)}</h2>{fragment}<p>{html.escape(note)} {references}</p><details><summary>수치·단위·정적 그림 다운로드</summary><p><a href="../../tables/recycling_indicator/{name}.csv">분석표 CSV</a> · {downloads}</p>{tables[name].to_html(index=False, na_rep="미확인", float_format=lambda v: f"{v:,.3f}")}</details></section>')
     cards = []
     for source in sources:
         e = lambda key: html.escape(str(source[key]))
@@ -403,7 +474,8 @@ def run(root=ROOT, output_root=None):
                      f'<p>출처 · {source} 2쪽</p>{link}</section>')
     generated = datetime.now(ZoneInfo("Asia/Seoul")).isoformat(timespec="seconds")
     template = Template((root / "docs/indicator_report_template.html").read_text(encoding="utf-8"))
-    page = template.substitute(title=html.escape(TITLE), generated=generated, source_count=len(sources),
+    page = template.substitute(title=html.escape(TITLE), font_stack=KOREAN_CSS_FONT_STACK,
+        generated=generated, source_count=len(sources),
         energy_gap=f"{energy_gap:.2f}", scope_start=f"{scope_values[0]:.2f}", scope_end=f"{scope_values[-1]:.2f}",
         composition_gap=f'{summary["maximum_composition_gap_pp"]:.2f}',
         hull_pairs=summary["robust_nonreversal_pairs"]["reference_hull"],

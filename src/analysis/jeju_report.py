@@ -95,6 +95,7 @@ def case_report_path(root, output, case):
 def write_case(root, output, case):
     # Reuse the statistical pipeline's renderers rather than defining a second style.
     from .pipeline import _markdown_table, plotly_figure, save_static
+    from src.visualization.fonts import KOREAN_CSS_FONT_STACK
 
     reports = output / "reports" / CASE_ID
     figures = output / "figures" / CASE_ID
@@ -134,11 +135,12 @@ def write_case(root, output, case):
             reference_scope=result.year_label, unit=result.unit, limitation=result.extra["plot_note"],
         )
         plot_data.to_csv(plot, index=False, encoding="utf-8-sig")
-        save_static(result, base)
+        static = save_static(result, base, output_root=output, caption_number=f"제주 {index + 1}")
         figure = plotly_figure(result)
         figure.write_json(base.with_suffix(".json"))
         fragment = pio.to_html(figure, full_html=False, include_plotlyjs=index == 0, div_id=result.analysis_id)
-        links = [(kind, relative(base.with_suffix(f".{kind}"))) for kind in ("png", "svg")]
+        links = [(label, relative(static[key])) for key, label in
+                 (("png", "PNG"), ("svg", "SVG"), ("pdf", "논문용 PDF"), ("caption", "그림 캡션"))]
         links.append(("그래프 수치 CSV", relative(plot)))
         actions = " · ".join(f'<a href="{href}">{label}</a>' for label, href in links)
         notes = "".join(f"<li>{escape(note)}</li>" for note in result.limitations)
@@ -151,6 +153,7 @@ def write_case(root, output, case):
             "id": result.analysis_id, "title": result.title,
             "figure_json": output_name(base.with_suffix(".json")),
             "png": output_name(base.with_suffix(".png")), "svg": output_name(base.with_suffix(".svg")),
+            "static": {key: output_name(path) for key, path in static.items()},
             "plot_csv": output_name(plot), "interpretation": result.interpretation,
             "source": result.sources[0], "unit": result.unit, "scope": result.year_label,
             "limitations": result.limitations,
@@ -171,7 +174,7 @@ def write_case(root, output, case):
     metrics = case.tables["key_metrics"].to_html(index=False)
     page = (
         '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-        f"<title>{TITLE}</title><style>body{{font:16px/1.65 'Malgun Gothic',sans-serif;background:#f2f5f5;"
+        f"<title>{TITLE}</title><style>body{{font:16px/1.65 {KOREAN_CSS_FONT_STACK};background:#f2f5f5;"
         "color:#162d36;margin:0}main{max-width:1160px;margin:auto;padding:24px}section{background:white;"
         "padding:24px;margin:18px 0;border-radius:12px;overflow:auto}a{color:#126c78}"
         "table{border-collapse:collapse;font-size:13px}th,td{border-bottom:1px solid #ddd;padding:6px;text-align:left}"

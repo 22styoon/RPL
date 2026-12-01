@@ -83,6 +83,7 @@ def summary_block(case, csv_link, case_link=None, *, heading=2, title=TITLE):
 
 def write_case(root, output, case):
     from .pipeline import _markdown_table, plotly_figure, save_static
+    from src.visualization.fonts import KOREAN_CSS_FONT_STACK
 
     report = output / "reports" / CASE_ID
     tables = output / "tables" / CASE_ID
@@ -119,10 +120,11 @@ def write_case(root, output, case):
         ).to_csv(csv, index=False, encoding="utf-8-sig")
         figure = plotly_figure(result)
         figure.write_json(plot_json)
-        save_static(result, base)
-        written.extend([csv, png, svg, plot_json])
+        static = save_static(result, base, output_root=output, caption_number=f"수원 {index + 1}")
+        written.extend([csv, plot_json, *static.values()])
         fragment = pio.to_html(figure, include_plotlyjs=index == 0, full_html=False, div_id=result.analysis_id)
-        links = [("수치 CSV", csv), ("PNG", png), ("SVG", svg)]
+        links = [("수치 CSV", csv), ("PNG", png), ("SVG", svg),
+                 ("논문용 PDF", static["pdf"]), ("그림 캡션", static["caption"])]
         html_links = " · ".join(f'<a href="{relative(path)}">{label}</a>' for label, path in links)
         md_links = " · ".join(f"[{label}]({relative(path)})" for label, path in links)
         limits = "".join(f"<li>{escape(note)}</li>" for note in result.limitations)
@@ -134,6 +136,7 @@ def write_case(root, output, case):
             "id": result.analysis_id, "title": result.title, "scope": result.year_label,
             "source": result.sources[0], "unit": result.unit, "limitations": result.limitations,
             "interpretation": result.interpretation, "png": output_name(png), "svg": output_name(svg),
+            "static": {key: output_name(path) for key, path in static.items()},
             "figure_json": output_name(plot_json), "plot_csv": output_name(csv),
         })
 
@@ -155,7 +158,7 @@ def write_case(root, output, case):
     html = (
         '<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
         f"<title>{TITLE}</title>"
-        "<style>body{margin:0;background:#f2f5f5;color:#162d36;font:16px/1.65 'Malgun Gothic',sans-serif}"
+        f"<style>body{{margin:0;background:#f2f5f5;color:#162d36;font:16px/1.65 {KOREAN_CSS_FONT_STACK}}}"
         "main{max-width:1160px;margin:auto;padding:24px}section{background:white;margin:18px 0;padding:24px;"
         "overflow:auto;border-radius:12px}table{border-collapse:collapse;font-size:13px}"
         "th,td{border-bottom:1px solid #d5dbdb;padding:6px;text-align:left}a{color:#126c78}"
