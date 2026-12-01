@@ -2,6 +2,12 @@
 from hashlib import sha256
 from html import escape
 
+from src.analysis.jeju_recycling_center import CASE_ID as JEJU_CASE_ID, load_case as load_jeju_case
+from src.analysis.case_artifacts import current_report_path, source_records
+from src.analysis.jeju_report import summary_block as jeju_summary_block
+from src.analysis.suwon_recycling_stations import CASE_ID as SUWON_CASE_ID, load_case as load_suwon_case
+from src.analysis.suwon_report import summary_block as suwon_summary_block
+
 from .gis_boundary import assess_gis_boundary
 from .operating_policy import load_operating_policy_evidence
 
@@ -75,7 +81,7 @@ def followup_report(root, tables, summary, files):
     markdown = [f"\n## GIS 경계\n\n{gis_note(gis)}\n"]
     section = f"<section><h2>GIS 경계</h2><p>{escape(gis_note(gis))}</p></section>"
     if evidence is None:
-        return markdown, section
+        return _with_local_cases(root, tables, summary, files, markdown, section)
 
     source_bytes = (root / POLICY_CONFIG).read_bytes()
     summary["source_files"][POLICY_CONFIG] = {"sha256": sha256(source_bytes).hexdigest(), "bytes": len(source_bytes)}
@@ -99,4 +105,27 @@ def followup_report(root, tables, summary, files):
         f"<section><h2>{TITLE}</h2><p>{POLICY_SCOPE}</p>"
         f"{display.to_html(index=False)}<p>{html_links}</p></section>"
     )
+    return _with_local_cases(root, tables, summary, files, markdown, section)
+
+
+def _with_local_cases(root, tables, summary, files, markdown, section):
+    output = tables.parent.parent
+    for case_id, key, city, load_case, summary_block in (
+        (JEJU_CASE_ID, "jeju_case", "제주시", load_jeju_case, jeju_summary_block),
+        (SUWON_CASE_ID, "suwon_case", "수원시", load_suwon_case, suwon_summary_block),
+    ):
+        case = load_case(root)
+        if case is None:
+            continue
+        name = f"{case_id}_key_metrics"
+        files[name] = case.tables["key_metrics"]
+        files[name].to_csv(tables / f"{name}.csv", index=False, encoding="utf-8-sig")
+        summary["source_files"].update(source_records(root, case))
+        summary[key] = {**case.summary, "source_title": case.source_title, "source_sha256": case.source_hash}
+        full_report = current_report_path(root, output, case, case_id)
+        report_link = f"../{case_id}/index.html" if full_report else None
+        md, block = summary_block(case, f"../../tables/{tables.name}/{name}.csv", report_link, heading=3)
+        heading = f"운영정책과 자체 성과 · {city} 사례"
+        markdown.extend([f"\n## {heading}\n", md])
+        section += f"<section><h2>{heading}</h2>{block}</section>"
     return markdown, section

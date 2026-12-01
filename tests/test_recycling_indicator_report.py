@@ -48,6 +48,11 @@ def test_report_is_offline_hashed_and_explicit_about_evidence(tmp_path):
     assert "가상 설명" in page and "통계적 신뢰구간 아님" in page
     assert "t−2·t−3·t−4" in page
     assert "123 / 136쌍" in page and "118 / 136쌍" in page and "83 / 136쌍" in page
+    from src.analysis.jeju_recycling_center import input_directory
+
+    if input_directory(ROOT) is not None:
+        assert manifest["summary"]["jeju_case"]["measurement_stage"] == "수거 C"
+        assert "측정 단계 사례: 제주시 재활용도움센터" in page
     assert "보수적 외곽 범위" in page and "FIGURE 12" in page
     assert (tmp_path / "reports/recycling_indicator/weight_robustness.md").exists()
     assert (tmp_path / "reports/recycling_indicator/followup_evidence.md").exists()

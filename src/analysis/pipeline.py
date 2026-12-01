@@ -15,11 +15,19 @@ from .regional import regional_profiles
 from .costs import guro_flows,guro_budgets
 from .quality import facility_quality
 from .international import eurostat_generation,nea_materials,uk_facility_receipts
+from .jeju_recycling_center import CASE_ID as JEJU_CASE_ID, load_case as load_jeju_case
+from .jeju_report import summary_block as jeju_summary_block, write_case as write_jeju_case
+from .suwon_recycling_stations import CASE_ID as SUWON_CASE_ID, load_case as load_suwon_case
+from .suwon_report import summary_block as suwon_summary_block, write_case as write_suwon_case
 
 TITLE="RPL | 분리배출 정책 통계분석 및 시각화"
 COLORS=["#127c80","#315b96","#d39745","#9a5973","#8d9b9f","#82679e"]
 
 def build_analyses(root=ROOT):
+    return _build_analyses(Path(root), load_jeju_case(root), load_suwon_case(root))
+
+
+def _build_analyses(root, jeju_case, suwon_case):
     root=Path(root)
     public=pd.read_csv(root/"data/processed/kosis_public_waste.csv")
     materials=pd.read_csv(root/"data/processed/kosis_materials_2024.csv")
@@ -50,6 +58,15 @@ def build_analyses(root=ROOT):
         frame=pd.read_csv(path)
         results.append(analyzer(frame))
         sources.extend([path,manifest,raw_path])
+    for title, case, input_formats in (
+        ("제주시 재활용도움센터", jeju_case, "PDF와 CSV"),
+        ("수원시 거점배출시설", suwon_case, "HWPX와 CSV"),
+    ):
+        if case is None:
+            unavailable.append({"topic": title, "reason": f"제공 {input_formats}를 로컬 입력 폴더에 준비해야 합니다."})
+        else:
+            results.append(case.figures[0])
+            sources.extend(case.inputs)
     for topic,reason in (
         ("가구 시간 분포·부트스트랩","국내 가구별 실측 시간일지 미확보. 문헌 평균으로 가상 표본을 생성하지 않음."),
         ("검증 처리단가 분포","동일 서비스기간·지역·품목·공정의 금액/처리톤수 검증 완료 0건."),
@@ -75,6 +92,15 @@ def plotly_figure(result):
         legend_title_text=result.series,margin={"b":100,"t":80},paper_bgcolor="white")
     caption=f"{result.measurement_type} · {result.year_label} · 단위 {result.unit} · 분석표 {len(result.table)}행 · 행정집계 기술통계, 표본 신뢰구간 미산출"
     fig.add_annotation(text=caption,xref="paper",yref="paper",x=0,y=-.2,showarrow=False,xanchor="left",font={"size":11,"color":"#58656c"})
+    if result.extra.get("source_local"):
+        from textwrap import wrap
+
+        note = " · ".join(result.sources) + " · " + result.extra["plot_note"]
+        lines = [html.escape(line) for line in wrap(note, width=47)]
+        fig.update_layout(margin={"b":142})
+        fig.add_annotation(text="<br>".join(lines), xref="paper", yref="paper",
+                           x=0, y=-.29, xanchor="left", yanchor="top", align="left",
+                           showarrow=False, font={"size":11, "color":"#58656c"})
     fig.update_layout(meta={"analysis_id":result.analysis_id,"measurement_type":result.measurement_type,"source_urls":result.sources})
     return fig
 
@@ -114,8 +140,11 @@ def save_static(result,path):
     ax.set_axisbelow(True)
     for spine in ("top","right"):
         ax.spines[spine].set_visible(False)
-    fig.text(.02,.015,f"{result.measurement_type} | {result.year_label} | 분석표 {len(result.table)}행 | 출처: "+"; ".join(result.sources),fontsize=7,wrap=True)
-    fig.tight_layout(rect=(0,.06,1,1))
+    caption = f"{result.measurement_type} | {result.year_label} | 분석표 {len(result.table)}행 | 출처: " + "; ".join(result.sources)
+    if result.extra.get("source_local"):
+        caption += "\n" + result.extra["plot_note"]
+    fig.text(.02,.015,caption,fontsize=7,wrap=True)
+    fig.tight_layout(rect=(0,.09 if result.extra.get("source_local") else .06,1,1))
     for extension in ("png","svg"):
         fig.savefig(path.with_suffix("."+extension),dpi=160,bbox_inches="tight")
     plt.close(fig)
@@ -142,17 +171,37 @@ def _markdown_table(frame):
 def run(root=ROOT,output_root=None):
     root=Path(root).resolve()
     output=Path(output_root or root/"outputs").resolve()
+    jeju_case = load_jeju_case(root)
+    suwon_case = load_suwon_case(root)
     report_dir=output/"reports/statistical_analysis"
     figure_dir=output/"figures/statistical_analysis"
     table_dir=output/"tables/statistical_analysis"
     for directory in (report_dir,figure_dir,table_dir):
         directory.mkdir(parents=True,exist_ok=True)
-    results,sources,unavailable=build_analyses(root)
+    results,sources,unavailable=_build_analyses(root, jeju_case, suwon_case)
+    case_reports = {}
+    case_specs = (
+        (JEJU_CASE_ID, "jeju_case", "제주시 사례 요약", jeju_case, write_jeju_case, jeju_summary_block),
+        (SUWON_CASE_ID, "suwon_case", "수원시 사례 요약", suwon_case, write_suwon_case, suwon_summary_block),
+    )
+    case_sections = {}
+    for case_id, key, heading, case, write_case, summary_block in case_specs:
+        if case is not None:
+            generated_case = write_case(root, output, case)
+            case_reports[key] = {
+                "report": f"reports/{case_id}/index.html", "manifest": f"reports/{case_id}/manifest.json",
+                "summary": generated_case["summary"],
+            }
+            case_sections[case_id] = summary_block(
+                case, f"../../tables/{case_id}/key_metrics.csv", f"../{case_id}/index.html",
+                heading=3, title=heading,
+            )
     generated=datetime.now(ZoneInfo("Asia/Seoul")).isoformat(timespec="seconds")
     md=[f"# {TITLE}",f"\n생성: {generated}\n",f"독립 분석 {len(results)}개. 저장한 실데이터로 재생성하며 정책 시나리오·해외 수치를 한국 실측으로 적용하지 않는다.\n"]
     sections=[]
     entries=[]
     include_js=True
+    relative=lambda path:os.path.relpath(path,report_dir).replace("\\","/")
     for result in results:
         table_path=table_dir/(result.analysis_id+".csv")
         plot_path=table_dir/(result.analysis_id+"_plot.csv")
@@ -165,14 +214,20 @@ def run(root=ROOT,output_root=None):
         fig.write_html(figure_base.with_suffix(".html"),include_plotlyjs=True)
         fragment=pio.to_html(fig,full_html=False,include_plotlyjs=True if include_js else False,div_id=result.analysis_id+"-plot")
         include_js=False
-        relative=lambda path:os.path.relpath(path,report_dir).replace("\\","/")
+        local_source = result.extra.get("source_local")
+        source_md = " · ".join(result.sources) if local_source else ", ".join(f"[원자료]({url})" for url in result.sources)
         md.extend([f"\n## {result.title}\n",f"질문: {result.question}\n",f"구분: {result.measurement_type} · 기준: {result.year_label} · 단위: {result.unit} · 표 {len(result.table)}행\n",
             result.interpretation+"\n",f"![{result.title}]({relative(figure_base.with_suffix('.png'))})\n",_markdown_table(result.table),"\n",
-            "출처: "+", ".join(f"[원자료]({url})" for url in result.sources)+"\n",f"분석 코드: {result.code_source}\n",
+            "출처: "+source_md+"\n",f"분석 코드: {result.code_source}\n",
             "한계: "+" / ".join(result.limitations)+"\n"])
         safe=html.escape
-        source_links=" · ".join(f'<a href="{safe(url,quote=True)}">공식 출처</a>' for url in result.sources)
+        source_links = safe(" · ".join(result.sources)) if local_source else " · ".join(
+            f'<a href="{safe(url,quote=True)}">공식 출처</a>' for url in result.sources)
         section=f'<section id="{result.analysis_id}"><span class="tag">{safe(result.measurement_type)} · {safe(result.year_label)}</span><h2>{safe(result.title)}</h2><p class="question">{safe(result.question)}</p><p>{safe(result.interpretation)}</p>{fragment}<details><summary>분석표 {len(result.table)}행 · CSV · 정의와 한계</summary>{result.table.to_html(index=False,na_rep="미입력",float_format=lambda x:f"{x:,.3f}")}<p><a href="{relative(table_path)}">분석표 CSV</a> · <a href="{relative(plot_path)}">그래프 수치 CSV</a> · <a href="{relative(figure_base.with_suffix(".svg"))}">SVG</a> · {source_links}</p><p>분석 코드: {safe(result.code_source)}</p><ul>'+ "".join("<li>"+safe(note)+"</li>" for note in result.limitations)+"</ul></details></section>"
+        if result.analysis_id in case_sections:
+            case_md, case_html = case_sections[result.analysis_id]
+            md.append(case_md)
+            section = section.removesuffix("</section>") + case_html + "</section>"
         sections.append(section)
         entries.append(dict(analysis_id=result.analysis_id,title=result.title,category=result.category,
             question=result.question,interpretation=result.interpretation,limitations=result.limitations,
@@ -193,6 +248,7 @@ def run(root=ROOT,output_root=None):
         source_files=[{"path":str(path.relative_to(root)),"sha256":hashlib.sha256(path.read_bytes()).hexdigest()} for path in sources],
         unavailable=unavailable,reproduction_command=r".\.venv\Scripts\python run_statistical_analysis.py",
         method="행정통계·공개 예산의 기술통계. 회귀·인과추론·가상 표본 생성 없음.")
+    manifest.update(case_reports)
     (report_dir/"manifest.json").write_bytes((json.dumps(manifest,ensure_ascii=False,indent=2,allow_nan=False)+"\n").encode("utf-8"))
     (report_dir/"report.md").write_bytes(("\n".join(md)+"\n").encode("utf-8"))
     toc="".join(f'<a href="#{r.analysis_id}">{html.escape(r.title)}</a>' for r in results)

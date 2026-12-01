@@ -7,6 +7,9 @@ import streamlit as st
 import yaml
 from src.model import ROOT
 from src.analysis.pipeline import TITLE
+from src.analysis.jeju_recycling_center import CASE_ID as JEJU_CASE_ID, CATEGORY as JEJU_MENU, JOIN_NOTE
+from src.analysis.suwon_recycling_stations import CASE_ID as SUWON_CASE_ID, CATEGORY as SUWON_MENU
+from src.analysis.suwon_report import JOIN_NOTE as SUWON_JOIN_NOTE
 from src.regional_data.audit_evidence import assess_boundary_audit
 from src.regional_data.audit_reporting import current_audit_fields
 from src.regional_data.followup_reporting import (
@@ -14,7 +17,7 @@ from src.regional_data.followup_reporting import (
 )
 from src.regional_data.ordinance_evidence import current_ordinance_fields
 
-MENU=["국내 통계 현황","재활용 지표 연구","지역·재질별 비교","시도 표준화 분석","해외 통계 비교","시설 및 비용 분석","가구 시간 분석","선행연구","자료 출처·품질","가정 기반 민감도 분석"]
+MENU=["국내 통계 현황","재활용 지표 연구","지역·재질별 비교","시도 표준화 분석",JEJU_MENU,SUWON_MENU,"해외 통계 비교","시설 및 비용 분석","가구 시간 분석","선행연구","자료 출처·품질","가정 기반 민감도 분석"]
 REPORT=ROOT/"outputs/reports/statistical_analysis"
 OUTPUT=ROOT/"outputs"
 
@@ -43,7 +46,10 @@ def render_analysis(entry):
             asset=artifact_path(entry[field])
             column.download_button(label,asset.read_bytes(),asset.name,mime,key=entry["analysis_id"]+"_"+field)
         for url in entry["sources"]:
-            st.markdown("[공식 원자료]("+url+")")
+            if entry.get("extra", {}).get("source_local"):
+                st.caption("제공 원문 · " + url)
+            else:
+                st.markdown("[공식 원자료]("+url+")")
         for note in entry["limitations"]:
             st.caption("• "+note)
         st.caption("분석 코드: "+entry["code_source"]+" · 그래프 수치는 함께 저장된 *_plot.csv에서 확인")
@@ -296,6 +302,19 @@ def render_regional_indicator():
             "operating_policy_performance.csv",
             "text/csv",
         )
+    for key, case_id, city, menu, locator, note in (
+        ("jeju_case", JEJU_CASE_ID, "제주시", JEJU_MENU, "1~4쪽", JOIN_NOTE),
+        ("suwon_case", SUWON_CASE_ID, "수원시", SUWON_MENU, "1~3절", SUWON_JOIN_NOTE),
+    ):
+        if key not in summary:
+            continue
+        st.subheader(f"운영정책과 자체 성과 · {city} 사례")
+        st.caption(f'{summary[key]["source_title"]} {locator}')
+        st.caption(note)
+        metrics = artifact_path(f"tables/regional_indicator/{case_id}_key_metrics.csv")
+        if metrics.is_file():
+            st.dataframe(pd.read_csv(metrics), hide_index=True)
+        st.caption(f"그래프와 상세 운영 표는 분석 영역의 '{menu}'에서 확인할 수 있습니다.")
     render_ordinance_evidence(summary)
     sigungu_report=OUTPUT/"reports/regional_indicator_sigungu"
     sigungu_manifest=sigungu_report/"manifest.json"
@@ -341,6 +360,8 @@ def render_recycling_indicator():
     st.markdown("**H**는 같은 범위·원산지·발생연도의 폐기물에서 얻은 최종 재생물질의 비율입니다. **S**는 재질 구성을 공통 가중치로 고정한 비교값입니다.")
     st.latex(r"H=100\frac{\sum_m F_m}{\sum_m G_m},\qquad S=100\sum_m w_m^*\frac{F_m}{G_m}")
     st.info("현재 국내 자료는 처리량입니다. 새 최종 H/S 국가값과 특정 정책의 인과효과는 아직 식별되지 않았습니다. 아래 실측 그림과 가상 설명을 구분해 확인하세요.")
+    if "jeju_case" in summary:
+        st.caption(f"제주시 센터 6품목의 수거 단계 사례는 '{JEJU_MENU}'에서 확인하세요. " + JOIN_NOTE)
     st.caption("0.2·0.3·0.5는 한국 EPR 의무율 산정용 과거 실적 가중치입니다. 통상 의무율 산정연도 t에서 t−4·t−3·t−2에 적용하며 국가 연간 실적률의 보편 산식과 다릅니다.")
     from src.analysis.recycling_indicator_report import CHARTS
     actual,robust,examples=st.tabs(["실제 통계·문헌·기관 모형","가중치 범위 전체의 비교","지표 작동 설명·인과 경로"])
@@ -401,6 +422,103 @@ def render_recycling_indicator():
             st.download_button(label,path.read_bytes(),filename,mime,key="indicator_report_"+filename)
 
 
+def render_jeju_case():
+    from src.analysis.jeju_recycling_center import TITLE as JEJU_TITLE, load_case
+    from src.analysis.jeju_report import case_report_path, display_table, write_case
+
+    st.subheader(JEJU_TITLE)
+    try:
+        case = load_case(ROOT)
+        report = case_report_path(ROOT, OUTPUT, case) if case is not None else None
+    except (ValueError, OSError) as exc:
+        st.error(str(exc))
+        return
+    if case is None:
+        st.info("제공 PDF와 CSV 11개를 data/raw/jeju_recycling_center/에 준비하세요.")
+        return
+    if report is None:
+        st.info("현재 입력으로 제주시 사례 보고서를 생성하세요.")
+        if st.button("제주시 사례 보고서 생성", key="generate_jeju_case"):
+            write_case(ROOT, OUTPUT, case)
+            st.rerun()
+        return
+    manifest = json.loads(report.with_name("manifest.json").read_text(encoding="utf-8"))
+    facts = manifest["summary"]
+    columns = st.columns(4)
+    columns[0].metric("2026년 11월 누적 설치", f'{facts["installed_count"]}개소')
+    columns[1].metric("2026년 11월 실제 운영", f'{facts["operating_count"]}개소')
+    columns[2].metric("2026년 11월 채용", f'{facts["staff_count"]}명')
+    columns[3].metric("2024년 6품목 수거", f'{facts["collection_kg_by_year"]["2024"]:,}kg')
+    st.caption(f'{manifest["source_title"]} 1~4쪽 · 원문 SHA-256 {manifest["source_sha256"]}')
+    _render_case_tabs(manifest, report, display_table, key_prefix="jeju", city="제주시",
+                      notes_title="사회기술시스템 사례")
+
+
+def render_suwon_case():
+    from src.analysis.suwon_recycling_stations import TITLE as SUWON_TITLE, load_case
+    from src.analysis.suwon_report import case_report_path, display_table, write_case
+
+    st.subheader(SUWON_TITLE)
+    try:
+        case = load_case(ROOT)
+        report = case_report_path(ROOT, OUTPUT, case) if case is not None else None
+    except (ValueError, OSError) as exc:
+        st.error(str(exc))
+        return
+    if case is None:
+        st.info("제공 HWPX와 CSV 9개를 data/raw/suwon_recycling_stations/에 준비하세요.")
+        return
+    if report is None:
+        st.info("현재 입력으로 수원시 사례 보고서를 생성하세요.")
+        if st.button("수원시 사례 보고서 생성", key="generate_suwon_case"):
+            write_case(ROOT, OUTPUT, case)
+            st.rerun()
+        return
+    manifest = json.loads(report.with_name("manifest.json").read_text(encoding="utf-8"))
+    facts = manifest["summary"]
+    columns = st.columns(3)
+    columns[0].metric("2024년 12월 시설", f'{facts["facility_count"]}개소')
+    columns[1].metric("2024년 신규 설치", f'{facts["new_facilities_count"]}개소')
+    columns[2].metric("2024년 4품목 수거 부피", f'{facts["annual_volume_L"]:,}L')
+    st.caption(f'{manifest["source_title"]} 1~3절 · 원문 SHA-256 {manifest["source_sha256"]}')
+    _render_case_tabs(manifest, report, display_table, key_prefix="suwon", city="수원시",
+                      notes_title="거점 운영과 사례 비교")
+
+
+def _render_case_tabs(manifest, report, display_table, *, key_prefix, city, notes_title):
+    st.info(manifest["join_note"])
+    charts, tables, case_notes = st.tabs(["그래프", "분석표와 다운로드", "사례 연구"])
+    with charts:
+        specs = {figure["id"]: figure for figure in manifest["figures"]}
+        key = st.selectbox("그래프", list(specs), format_func=lambda item: specs[item]["title"], key=f"{key_prefix}_plot")
+        spec = specs[key]
+        st.caption(f'{spec["source"]} · {spec["scope"]} · {spec["unit"]}')
+        st.plotly_chart(pio.read_json(artifact_path(spec["figure_json"])), width="stretch", key=key)
+        st.write(spec["interpretation"])
+        for note in spec["limitations"]:
+            st.caption(note)
+        columns = st.columns(3)
+        for column, name, label, mime in zip(columns, ("plot_csv", "png", "svg"),
+                                             ("그래프 수치 CSV", "발표용 PNG", "발표용 SVG"),
+                                             ("text/csv", "image/png", "image/svg+xml")):
+            asset = artifact_path(spec[name])
+            column.download_button(label, asset.read_bytes(), asset.name, mime, key=f"{key_prefix}_{name}")
+    with tables:
+        entries = manifest["tables"]
+        name = st.selectbox("표", list(entries), format_func=lambda item: entries[item]["title"], key=f"{key_prefix}_table")
+        path = artifact_path(entries[name]["path"])
+        st.dataframe(display_table(name, pd.read_csv(path)), hide_index=True)
+        st.download_button("선택 표 CSV", path.read_bytes(), path.name, "text/csv", key=f"{key_prefix}_table_csv")
+    with case_notes:
+        st.markdown("#### " + notes_title)
+        for paragraph in manifest["case_paragraphs"]:
+            st.write(paragraph)
+        if "cleanhouse_note" in manifest:
+            st.caption(manifest["cleanhouse_note"])
+        st.download_button(f"{city} 사례 오프라인 HTML", report.read_bytes(), report.name,
+                           "text/html", key=f"{key_prefix}_html")
+
+
 def main():
     st.set_page_config(page_title=TITLE,layout="wide")
     st.title(TITLE)
@@ -411,6 +529,10 @@ def main():
         render_recycling_indicator();return
     if page=="시도 표준화 분석":
         render_regional_indicator();return
+    if page == JEJU_MENU:
+        render_jeju_case();return
+    if page == SUWON_MENU:
+        render_suwon_case();return
     if page=="가정 기반 민감도 분석":
         st.info("이 보조 영역은 외생 가정에 따른 비교다. 관측된 정책 인과효과·확정 절감액과 구분한다.")
         from src.model import load_config,household_saving
