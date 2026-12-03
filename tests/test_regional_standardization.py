@@ -3,7 +3,6 @@ import pandas as pd
 import pytest
 
 from src.analysis.standardization import MATERIALS, REGIONS, compute_standardization
-from src.analysis.regional_inference import run_composition_diagnostics
 from src.analysis.regional_indicator_report import run as run_regional_report
 from src.analysis.sigungu_indicator_report import run as run_sigungu_report
 from src.regional_data.geocodes import normalize_mois
@@ -29,7 +28,7 @@ def synthetic_frame():
 def test_same_material_rates_produce_invariant_standardized_scores():
     scores, *_ = compute_standardization(synthetic_frame())
     assert np.ptp(scores["전국 고정가중 표준화 S_r(%)"].to_numpy()) < 1e-10
-    assert scores["관측 처리비율 R_r(%)"].nunique() > 1
+    assert scores["수거 단계 비율 R_r(%)"].nunique() > 1
 
 
 def test_contribution_identity_weights_and_bounds():
@@ -61,15 +60,10 @@ def test_invalid_measurements_are_rejected(change):
     with pytest.raises(ValueError):compute_standardization(frame)
 
 
-def test_actual_kosis_produces_17_sido_rows_and_diagnostics():
+def test_actual_kosis_produces_17_sido_rows():
     frame=pd.read_csv("data/processed/kosis_materials_2024.csv")
     scores,contributions,sensitivity,_,_=compute_standardization(frame)
     assert len(scores)==17 and len(contributions)==68 and len(sensitivity)==68
-    result=run_composition_diagnostics(frame)
-    assert result["status"]=="computed" and result["n"]==17
-    assert set(result["tests"]["공분산"])=={"일반 OLS","HC0 강건","HC3 강건"}
-    assert len(result["leave_one_out"])==17
-    assert len(result["diagnostics"])==17
 
 
 def test_mois_special_city_unit_maps_to_workbook_name_explicitly():

@@ -74,7 +74,7 @@ def build_tables(root=ROOT):
     scores, contributions, sensitivity, summary, weights = compute_standardization(kr)
     common = sensitivity.loc[~sensitivity["가중치 기준"].str.contains("제외")]
     span = common.groupby("시도")["표준화 처리비율(%)"].agg(["min", "max"])
-    regional = scores[["시도", "관측 처리비율 R_r(%)", "전국 고정가중 표준화 S_r(%)", "구성 차이 R-S(%p)"]].merge(span, left_on="시도", right_index=True)
+    regional = scores[["시도", "수거 단계 비율 R_r(%)", "전국 고정가중 표준화 S_r(%)", "구성 차이 R-S(%p)"]].merge(span, left_on="시도", right_index=True)
     regional = regional.rename(columns={"min": "공통 가중치 대안 최솟값(%)", "max": "공통 가중치 대안 최댓값(%)"})
     regional["자료구분"] = "실제 행정통계·최종 산출률 아님"
     regional["출처ID"] = "KOSIS24"
@@ -153,7 +153,7 @@ def build_figures(tables):
     fig = go.Figure()
     for _, row in regional.iterrows():
         fig.add_trace(go.Scatter(x=[row["공통 가중치 대안 최솟값(%)"], row["공통 가중치 대안 최댓값(%)"]], y=[row.시도, row.시도], mode="lines", line={"color": "#aab9ba", "width": 5}, showlegend=False, hoverinfo="skip"))
-    for name, label, symbol, color in [("관측 처리비율 R_r(%)", "실제 구성 처리비율 R", "circle", COLORS[0]),
+    for name, label, symbol, color in [("수거 단계 비율 R_r(%)", "실제 구성 수거 단계 비율 R", "circle", COLORS[0]),
                                         ("전국 고정가중 표준화 S_r(%)", "전국 구성 표준화 처리비율 S", "diamond", COLORS[1])]:
         fig.add_trace(go.Scatter(x=regional[name], y=regional.시도, mode="markers", name=label,
                                 marker={"symbol": symbol, "color": color, "size": 9}, hovertemplate="%{y}: %{x:.2f}%<extra>%{fullData.name}</extra>"))
@@ -210,7 +210,7 @@ CHARTS = {
     "partial_bounds": ("07", "미확인 산출량은 점수가 아닌 구간으로 남긴다", "가상 설명 · 물리적 식별구간 · 통계적 신뢰구간 아님", "관측된 종이 회수율 80%와 미확인 플라스틱에 각각 가중치 0.5를 적용하면 S는 40–90%다. 미확인 출력을 0으로 대입한 관측값이나 구간 중간값을 발표하지 않는다.", []),
     "mass_flow": ("08", "물질흐름에서 비교할 단계를 고정한다", "가상 설명 · 동일 코호트·무수 대상물질 기준 · 단위 t", "70% 수거 × 80% 선별 후 투입 × 75% 공정수율 = 42% 최종 회수다. 각 항은 같은 물질흐름이어야 하며 이것은 회계 항등식이다.", ["GRAEDEL11", "HAUPT17"]),
     "jrc_plastics": ("09", "적정 수거와 최종 재활용을 구분한 최신 기관 연구", "기관 모형 · EU-27 플라스틱 2022 · JRC 2025 발표", "적정 수거 86%는 재활용용 수거만을 뜻하지 않으며 처분 경로를 포함한다. EOL 재활용률 19.6%와 감산·나눗셈하여 공정손실이나 수율을 추정하지 않는다. 한국 관측 H/S나 municipal 4재질과 범위가 다르다.", ["JRC25"]),
-    "weight_pair_counts": ("10", "가중치 범위 전체에서 비교 방향이 유지되는가", "실제 처리통계 · KOSIS 2024 · 17개 시도 136쌍", "3개 공통 가중치의 혼합, 재질별 최소·최대 경계 전체, 비음수 가중치 전체를 각각 검증했다. 집합이 넓어질수록 보장되는 비교가 줄 수 있다. 가중치 범위는 선언한 시나리오이며 확률·신뢰구간·사회적 합의가 아니다.", ["KOSIS24","SETH18"]),
+    "weight_pair_counts": ("10", "가중치 범위 전체에서 비교 방향이 유지되는가", "실제 처리통계 · KOSIS 2024 · 17개 시도 136쌍", "3개 공통 가중치의 혼합, 재질별 최소·최대 경계 전체, 비음수 가중치 전체를 각각 검증했다. 집합이 넓어질수록 보장되는 비교가 줄 수 있다. 가중치 범위는 선언한 시나리오이며 확률·신뢰구간·사회적 합의가 아니다. 이 검증은 가중치의 불확실성만 다룬다. 순위를 더 크게 바꿀 수 있는 지역별 선별률·재처리 수율은 포함하지 않으며, 그 효과는 단계 분해(H 구간)에서 본다.", ["KOSIS24","SETH18"]),
     "weight_pair_matrix": ("11", "단일 순위 대신 가중치 전체에 견디는 비교를 표시한다", "실제 처리통계 · 모든 비음수 공통 가중치의 보수적 검증", "초록은 행 지역의 비율이 모든 공통 가중치에서 열 지역보다 높게 유지됨을, 주황은 반대 방향을 뜻한다. 회색은 가중치에 따라 우열이 바뀔 수 있다. 대각선은 자기비교를 제외한다. 최종 회수율·정책 인과효과의 우열은 아니다.", ["KOSIS24","SETH18"]),
 }
 
@@ -319,8 +319,8 @@ def _draw_static(name, ax, tables):
         y = np.arange(len(data))
         ax.hlines(y, data["공통 가중치 대안 최솟값(%)"], data["공통 가중치 대안 최댓값(%)"],
                   color="#777777", linewidth=1.3, linestyles="--", label="공통 가중치 3안 범위")
-        dumbbell(ax, data.시도, data["관측 처리비율 R_r(%)"], data["전국 고정가중 표준화 S_r(%)"],
-                 names=("관측 R", "전국 고정가중 S"))
+        dumbbell(ax, data.시도, data["수거 단계 비율 R_r(%)"], data["전국 고정가중 표준화 S_r(%)"],
+                 names=("수거 단계 R", "전국 고정가중 S"))
         ax.set_xlim(0, 100)
         label_axes(ax, "물질재활용 처리비율 (%)", "시도", horizontal=True)
         ax.legend(loc="lower center", bbox_to_anchor=(.5, 1.01), ncols=3, borderaxespad=0)

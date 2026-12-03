@@ -193,6 +193,15 @@ def basket_sensitivity(materials, year, drop):
     return out
 
 
+def scope_check(materials, population, year, drop="폐금속류"):
+    """한 해의 집계 범위 경고(1인당 발생량이 전국의 3배 초과)와 한 재질을 뺀 바스켓의 R/S·순위."""
+    data = materials.assign(year=int(year))
+    pc = per_capita(data, population)
+    flags = pc.loc[pc.scope_flag & pc.year.eq(int(year)),
+                   ["geography", "material", "kg_per_person", "national_kg_per_person", "ratio_to_national"]]
+    return flags.reset_index(drop=True), basket_sensitivity(data, int(year), drop)
+
+
 def run(root=ROOT, output_root=None, years=("2021", "2022", "2023", "2024"), year=2024):
     root = Path(root)
     output_root = Path(output_root or root / "outputs")
@@ -218,6 +227,10 @@ def run(root=ROOT, output_root=None, years=("2021", "2022", "2023", "2024"), yea
         if sorting_rates is not None:
             cleaned.to_csv(tables / "sorting_facilities_cleaned.csv", index=False, encoding="utf-8-sig")
             sorting_rates.to_csv(root / "data/processed/ris_sorting_rates_sido.csv", index=False, encoding="utf-8-sig")
+        elif (root / "data/processed/ris_sorting_rates_sido.csv").exists():
+            # RIS 원본(로컬 전용)이 없으면 저장소의 시도별 선별률을 쓴다.
+            sorting_rates = pd.read_csv(root / "data/processed/ris_sorting_rates_sido.csv", encoding="utf-8-sig")
+        if sorting_rates is not None:
             results["sorting_rates_sido"] = sorting_rates
             results["h_regional_range"] = h_regional_range(materials, year, sorting_rates, yields)
     for name, frame in results.items():

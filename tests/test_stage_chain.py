@@ -127,3 +127,14 @@ class StageChainRealDataTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ScopeCheckTests(unittest.TestCase):
+    def test_scope_check_flags_and_drops_metal(self):
+        from src.analysis.stage_chain import scope_check
+        rows = [("전국", m, 1000.0, 500.0) for m in MATERIALS] + [("A", m, 100.0 if m != "폐금속류" else 1000.0, 50.0) for m in MATERIALS]
+        materials = pd.DataFrame([dict(geography=g, material=m, generated_t=gen, material_recycling_t=rec) for g, m, gen, rec in rows])
+        population = pd.DataFrame(dict(geography=["전국", "A"], reference_year=[2024, 2024], population=[1000.0, 100.0]))
+        flags, without_metal = scope_check(materials, population, 2024)
+        self.assertEqual(flags[["geography", "material"]].values.tolist(), [["A", "폐금속류"]])
+        self.assertIn("collection_rate_R_pct_without_폐금속류", without_metal.columns)

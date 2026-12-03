@@ -1,4 +1,4 @@
-"""2024년 시도별 관측 처리비율의 전국 고정 재질구성 표준화."""
+"""2024년 시도별 수거 단계 비율의 전국 고정 재질구성 표준화."""
 import numpy as np
 import pandas as pd
 
@@ -66,14 +66,14 @@ def compute_standardization(frame: pd.DataFrame, *, expected_regions=None, regio
                                      "순위(높은 값=1)": np.nan})
         rows.append({region_label: region, "4재질 발생량(t/년)": float(part.generated_t.sum()),
                      "4재질 물질재활용 처리량(t/년)": float(part.material_recycling_t.sum()),
-                     "관측 처리비율 R_r(%)": observed, "전국 고정가중 표준화 S_r(%)": base,
+                     "수거 단계 비율 R_r(%)": observed, "전국 고정가중 표준화 S_r(%)": base,
                      "구성 차이 R-S(%p)": observed - base,
                      **{f"기준재질비중_{m}": float(w_national[m]) for m in MATERIALS},
                      **{f"처리비율_{m}(%)": float(p[m] * 100) for m in MATERIALS}})
         for material in MATERIALS:
             contribution_rows.append({region_label: region, "재질": material,
                                       "발생량 구성비 a_rm(%)": float(a[material] * 100),
-                                      "관측 처리비율 p_rm(%)": float(p[material] * 100),
+                                      "재질별 수거 단계 비율 p_rm(%)": float(p[material] * 100),
                                       "전국 기준 비중 w_m(%)": float(w_national[material] * 100),
                                       "R-S 기여도(%p)": float(100 * (a[material] - w_national[material]) * p[material])})
     scores_frame = pd.DataFrame(rows)
@@ -81,7 +81,7 @@ def compute_standardization(frame: pd.DataFrame, *, expected_regions=None, regio
     sensitivity["순위(높은 값=1)"] = sensitivity.groupby("가중치 기준")["표준화 처리비율(%)"].rank(ascending=False, method="min").astype(int)
     contribution = pd.DataFrame(contribution_rows)
     # Algebraic identity and attribution additivity are explicit QA gates.
-    if not np.allclose(scores_frame["관측 처리비율 R_r(%)"] - scores_frame["전국 고정가중 표준화 S_r(%)"],
+    if not np.allclose(scores_frame["수거 단계 비율 R_r(%)"] - scores_frame["전국 고정가중 표준화 S_r(%)"],
                         contribution.groupby(region_label)["R-S 기여도(%p)"].sum().reindex(area_values), atol=1e-10):
         raise AssertionError("R-S 재질 기여도 합이 지표 차이와 일치하지 않습니다.")
     score_wide = sensitivity.pivot(index=region_label, columns="가중치 기준", values="표준화 처리비율(%)")

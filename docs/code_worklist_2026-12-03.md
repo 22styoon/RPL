@@ -37,6 +37,8 @@
 
 ### P1 — 지표 연결과 해석 정정
 
+**상태(2026-12-03): 1~5 완료.** R 표시 문구를 "수거 단계 비율"로 바꿨고, 단계 분해를 `run_statistical_analysis.py`와 앱 "재활용 지표 연구" 메뉴에 연결했다. 시도 보고서에 "집계 범위 점검"(제주 종이·금속 경고, 금속 제외 바스켓)을 넣었고, 17개 시도 회귀(`regional_inference.py`)는 보고서·앱·테스트에서 제거했다. 가중치 강건성 설명에 범위 한계를 적었다. 시군구 보고서는 지역 원자료가 없어 다시 생성하지 못했다.
+
 1. **R의 이름과 설명 정정.** "관측 처리비율 R"을 "수거 단계 비율 R(C/G)"로 바꾼다. 대상: `src/analysis/standardization.py`, `regional.py`, `regional_indicator_report.py`, `sigungu_indicator_report.py`, `recycling_indicator_report.py`, `indicator_robustness.py`, `src/statistics_ui.py`, README와 `docs/regional_policy_indicator_method.md`. 열 이름을 바꾸면 테스트의 열 이름 기대값도 함께 바꾼다.
 2. **stage_chain을 종합 파이프라인에 연결.** `run_statistical_analysis.py`에서 `stage_chain.run`을 호출한다. 지표 연구 보고서(`recycling_indicator_report.py`)에 "R → H 상한" 그림과 표를 추가하고, Streamlit "재활용 지표 연구" 메뉴에 같은 절을 넣는다.
 3. **집계 범위 플래그를 시도 보고서에 반영.** `per_capita`의 `scope_flag`가 참인 지역·재질(제주 금속·종이)에 경고를 붙인다. 금속 제외 바스켓 결과를 기본 민감도 표로 출력한다.

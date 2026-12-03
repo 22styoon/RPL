@@ -24,7 +24,7 @@ from src.visualization.style import figure_size, paper_style
 TITLE="2024년 시군구별 재활용 처리비율: 기술 비교"
 SOURCE = "한국폐기물협회 2024년 전국 폐기물 발생 및 처리현황 (https://kwaste.or.kr/data/01.php) · KOSIS 생활폐기물 (https://kosis.kr/statHtml/statHtml.do?orgId=106&tblId=DT_106N_29_2020005)"
 LIMIT = "대응 4재질의 물질재활용 처리량을 발생량과 비교합니다. 정책 효과와 최종 재생원료 산출량은 추정하지 않았습니다."
-OBSERVED = "관측 처리비율 R_r(%)"
+OBSERVED = "수거 단계 비율 R_r(%)"
 STANDARDIZED = "전국 고정가중 표준화 S_r(%)"
 
 def _md_table(frame):
@@ -45,25 +45,25 @@ def _plots(scores):
     highlight=scores.nlargest(10,"구성 차이 R-S(%p)",keep="all").copy()
     highlight=pd.concat([highlight,scores.nsmallest(10,"구성 차이 R-S(%p)",keep="all")]).drop_duplicates("시군구")
     fig1=go.Figure()
-    lo=float(min(scores["관측 처리비율 R_r(%)"].min(),scores["전국 고정가중 표준화 S_r(%)"].min()))
-    hi=float(max(scores["관측 처리비율 R_r(%)"].max(),scores["전국 고정가중 표준화 S_r(%)"].max()))
-    fig1.add_trace(go.Scatter(x=scores["관측 처리비율 R_r(%)"],y=scores["전국 고정가중 표준화 S_r(%)"],
+    lo=float(min(scores["수거 단계 비율 R_r(%)"].min(),scores["전국 고정가중 표준화 S_r(%)"].min()))
+    hi=float(max(scores["수거 단계 비율 R_r(%)"].max(),scores["전국 고정가중 표준화 S_r(%)"].max()))
+    fig1.add_trace(go.Scatter(x=scores["수거 단계 비율 R_r(%)"],y=scores["전국 고정가중 표준화 S_r(%)"],
         mode="markers",text=scores["시군구"],marker={"size":7,"color":"#127c80","opacity":.68},
-        hovertemplate="%{text}<br>관측 R=%{x:.2f}%<br>표준화 S=%{y:.2f}%<extra></extra>",name="시군구"))
-    fig1.add_trace(go.Scatter(x=highlight["관측 처리비율 R_r(%)"],y=highlight["전국 고정가중 표준화 S_r(%)"],
+        hovertemplate="%{text}<br>수거 단계 R=%{x:.2f}%<br>표준화 S=%{y:.2f}%<extra></extra>",name="시군구"))
+    fig1.add_trace(go.Scatter(x=highlight["수거 단계 비율 R_r(%)"],y=highlight["전국 고정가중 표준화 S_r(%)"],
         mode="text",text=highlight["시군구"],textposition="top center",textfont={"size":9,"color":"#263b50"},name="|R-S| 상·하위 사례"))
     fig1.add_trace(go.Scatter(x=[lo,hi],y=[lo,hi],mode="lines",line={"dash":"dash","color":"#777"},name="R=S"))
-    fig1.update_layout(title="시군구 관측 R과 전국 고정가중 표준화 S",xaxis_title="관측 처리비율 R (%)",
-        yaxis_title="표준화 처리비율 S (%)",template="plotly_white",font={"family": KOREAN_CSS_FONT_STACK},height=650)
+    fig1.update_layout(title="시군구 수거 단계 R과 전국 고정가중 표준화 S",xaxis_title="수거 단계 비율 R (%)",
+        yaxis_title="표준화 비율 S (%)",template="plotly_white",font={"family": KOREAN_CSS_FONT_STACK},height=650)
 
-    dist=pd.concat([scores[["시군구","관측 처리비율 R_r(%)"]].rename(columns={"관측 처리비율 R_r(%)":"처리비율(%)"}).assign(지표="관측 R"),
+    dist=pd.concat([scores[["시군구","수거 단계 비율 R_r(%)"]].rename(columns={"수거 단계 비율 R_r(%)":"처리비율(%)"}).assign(지표="수거 단계 R"),
         scores[["시군구","전국 고정가중 표준화 S_r(%)"]].rename(columns={"전국 고정가중 표준화 S_r(%)":"처리비율(%)"}).assign(지표="표준화 S")])
     fig2=px.histogram(dist,x="처리비율(%)",color="지표",barmode="overlay",opacity=.65,nbins=24,
         title="시군구별 관측·표준화 처리비율 분포")
     fig2.update_layout(template="plotly_white",font={"family": KOREAN_CSS_FONT_STACK},height=460,yaxis_title="시군구 수")
 
     extremes = _score_extremes(scores)
-    long=extremes.melt(id_vars="시군구",value_vars=["관측 처리비율 R_r(%)","전국 고정가중 표준화 S_r(%)"],var_name="지표",value_name="처리비율(%)")
+    long=extremes.melt(id_vars="시군구",value_vars=["수거 단계 비율 R_r(%)","전국 고정가중 표준화 S_r(%)"],var_name="지표",value_name="처리비율(%)")
     fig3=px.bar(long,x="처리비율(%)",y="시군구",color="지표",barmode="group",orientation="h",
         title="표준화 점수 상·하위 시군구 (각 15개)")
     fig3.update_layout(template="plotly_white",font={"family": KOREAN_CSS_FONT_STACK},height=max(680,len(extremes)*27+120),legend_title_text="")
@@ -90,29 +90,29 @@ def _static(scores, highlight, figure_dir, output):
         ax.scatter(selected[OBSERVED], selected[STANDARDIZED], s=32, marker="D", facecolors="white",
                    edgecolors="0.2", linewidths=1, label="$R-S$ 상·하위", zorder=3)
         ax.plot([0, 100], [0, 100], "--", color="0.4", linewidth=1.2, label="$R=S$", zorder=1)
-        label_axes(ax, "관측 처리비율 R (%)", "표준화 처리비율 S (%)")
+        label_axes(ax, "수거 단계 비율 R (%)", "표준화 비율 S (%)")
         percentage_ticks = range(0, 101, 20)
         ax.set(xlim=(-1.7, 101.7), ylim=(-1.7, 101.7), xticks=percentage_ticks, yticks=percentage_ticks,
                aspect="equal", adjustable="box")
         ax.legend(loc="lower right")
         save(fig, "county_scatter", data.assign(**{"강조(R-S 상·하위)": emphasized}),
-             "시군구별 관측 R과 표준화 S의 산점도",
+             "시군구별 수거 단계 R과 표준화 S의 산점도",
              LIMIT + " 다이아몬드는 R−S 상·하위 각 10개와 동순위 사례를 표시합니다.")
 
         edges = np.histogram_bin_edges(data[[OBSERVED, STANDARDIZED]].to_numpy().ravel(), bins=24)
         observed_counts, _ = np.histogram(data[OBSERVED], bins=edges)
         standardized_counts, _ = np.histogram(data[STANDARDIZED], bins=edges)
         distribution = pd.DataFrame({"구간 하한(%)": edges[:-1], "구간 상한(%)": edges[1:],
-                                     "관측 R 시군구 수(개)": observed_counts,
+                                     "수거 단계 R 시군구 수(개)": observed_counts,
                                      "표준화 S 시군구 수(개)": standardized_counts})
         fig, ax = new_chart(height_mm=95)
-        ax.stairs(observed_counts, edges, color=SERIES_COLORS[0], linewidth=1.4, label="관측 R")
+        ax.stairs(observed_counts, edges, color=SERIES_COLORS[0], linewidth=1.4, label="수거 단계 R")
         ax.stairs(standardized_counts, edges, color=SERIES_COLORS[1], linestyle="--", linewidth=1.4,
                   label="표준화 S")
         label_axes(ax, "물질재활용 처리비율 (%)", "시군구 수 (개)")
         ax.legend(loc="upper left")
         save(fig, "county_distribution", distribution, "시군구별 R과 S의 분포",
-             LIMIT + " 관측 R과 표준화 S의 빈도는 동일한 24개 구간으로 집계했습니다.")
+             LIMIT + " 수거 단계 R과 표준화 S의 빈도는 동일한 24개 구간으로 집계했습니다.")
 
         extremes = _score_extremes(data)
         fig, ax = new_chart(height_mm=44 + 6 * len(extremes))
@@ -141,7 +141,7 @@ def _static_map(scores, counties, gis, figure_dir, output):
     except ValueError as exc:
         return {"status": "review_required", "reasons": [str(exc)]}
 
-    title = "시군구별 관측 R과 표준화 S 지도"
+    title = "시군구별 수거 단계 R과 표준화 S 지도"
     date = detail["reference_date"]
     caption = FigureCaption(
         title=title, source=f"{SOURCE} · 통계지리정보서비스 센서스용 시군구 경계 ({detail['source_url']})",
@@ -152,7 +152,7 @@ def _static_map(scores, counties, gis, figure_dir, output):
     )
     with paper_style():
         fig = Figure(figsize=figure_size(height_mm=113), layout="constrained")
-        choropleth_panels(fig, frame, {OBSERVED: "관측 R", STANDARDIZED: "표준화 S"},
+        choropleth_panels(fig, frame, {OBSERVED: "수거 단계 R", STANDARDIZED: "표준화 S"},
                           scale_label="물질재활용 처리비율 (%)")
         export_figure(fig, figure_dir / "county_choropleth", data=plotted, caption=caption, output_root=output,
                       allow_unlabeled_axes=True)
@@ -180,7 +180,7 @@ def run(root=ROOT,output_root=None):
     report=output/"reports/regional_indicator_sigungu";tables=output/"tables/regional_indicator_sigungu";figures=output/"figures/regional_indicator_sigungu"
     for directory in (report,tables,figures):directory.mkdir(parents=True,exist_ok=True)
     descriptive_summary=pd.DataFrame([
-        {"지표":"관측 처리비율 R","단위":"%","시군구 수":len(scores),"최소":scores["관측 처리비율 R_r(%)"].min(),"중앙값":scores["관측 처리비율 R_r(%)"].median(),"최대":scores["관측 처리비율 R_r(%)"].max()},
+        {"지표":"수거 단계 비율 R","단위":"%","시군구 수":len(scores),"최소":scores["수거 단계 비율 R_r(%)"].min(),"중앙값":scores["수거 단계 비율 R_r(%)"].median(),"최대":scores["수거 단계 비율 R_r(%)"].max()},
         {"지표":"표준화 처리비율 S","단위":"%","시군구 수":len(scores),"최소":scores["전국 고정가중 표준화 S_r(%)"].min(),"중앙값":scores["전국 고정가중 표준화 S_r(%)"].median(),"최대":scores["전국 고정가중 표준화 S_r(%)"].max()},
         {"지표":"구성 차이 R-S","단위":"%p","시군구 수":len(scores),"최소":scores["구성 차이 R-S(%p)"].min(),"중앙값":scores["구성 차이 R-S(%p)"].median(),"최대":scores["구성 차이 R-S(%p)"].max()},
     ])
@@ -222,9 +222,9 @@ def run(root=ROOT,output_root=None):
         (tables/"ordinance_article_evidence.csv").unlink()
     summary["code_snapshot"]=summary["metadata_code_snapshot"]
     summary.update({
-        "observed_r_min_pct":float(scores["관측 처리비율 R_r(%)"].min()),
-        "observed_r_median_pct":float(scores["관측 처리비율 R_r(%)"].median()),
-        "observed_r_max_pct":float(scores["관측 처리비율 R_r(%)"].max()),
+        "observed_r_min_pct":float(scores["수거 단계 비율 R_r(%)"].min()),
+        "observed_r_median_pct":float(scores["수거 단계 비율 R_r(%)"].median()),
+        "observed_r_max_pct":float(scores["수거 단계 비율 R_r(%)"].max()),
         "standardized_s_min_pct":float(scores["전국 고정가중 표준화 S_r(%)"].min()),
         "standardized_s_median_pct":float(scores["전국 고정가중 표준화 S_r(%)"].median()),
         "standardized_s_max_pct":float(scores["전국 고정가중 표준화 S_r(%)"].max()),
@@ -249,7 +249,7 @@ def run(root=ROOT,output_root=None):
     if map_result["status"] == "generated":
         sections.append(
             f'<section><h2>{map_result["title"]}</h2><figure style="margin:0">'
-            f'<img src="{publication}/county_choropleth.png" alt="시군구별 관측 처리비율과 표준화 처리비율 지도" '
+            f'<img src="{publication}/county_choropleth.png" alt="시군구별 수거 단계 비율과 표준화 비율 지도" '
             'style="width:100%;max-width:710px"><figcaption>'
             f'2024년 연간 처리실적 · {map_result["reference_date"]} 기준 도형 · '
             f'{map_result["units"]}개 통계단위 · 공통 색상 범위 0–100% · '
