@@ -10,7 +10,7 @@ import plotly.graph_objects as go
 import plotly.io as pio
 from src.model import ROOT
 from src.regional_data.followup_reporting import followup_report
-from .standardization import compute_standardization
+from .standardization import compute_standardization, compute_indirect_standardization
 from src.regional_data.audit_reporting import current_audit_fields,audit_note
 from src.regional_data.gis_boundary import assess_gis_boundary
 from src.regional_data.ordinance_evidence import current_ordinance_fields
@@ -174,6 +174,7 @@ def run(root=ROOT,output_root=None):
     national=national.loc[national.geography.eq("전국")].copy()
     combined=pd.concat([national,counties],ignore_index=True,sort=False)
     scores,contributions,sensitivity,sens_summary,weights=compute_standardization(combined,expected_regions=areas,region_label="시군구")
+    indirect=compute_indirect_standardization(combined,expected_regions=areas,region_label="시군구")
     by_region=sensitivity.pivot(index="시군구",columns="가중치 기준",values="표준화 처리비율(%)")
     ranks=sensitivity.pivot(index="시군구",columns="가중치 기준",values="순위(높은 값=1)")
     stability=pd.DataFrame({"시군구":by_region.index,"가중치별 점수 범위(%p)":by_region.max(axis=1)-by_region.min(axis=1),"가중치별 순위 범위":ranks.max(axis=1)-ranks.min(axis=1)}).reset_index(drop=True)
@@ -182,9 +183,11 @@ def run(root=ROOT,output_root=None):
     descriptive_summary=pd.DataFrame([
         {"지표":"수거 단계 비율 R","단위":"%","시군구 수":len(scores),"최소":scores["수거 단계 비율 R_r(%)"].min(),"중앙값":scores["수거 단계 비율 R_r(%)"].median(),"최대":scores["수거 단계 비율 R_r(%)"].max()},
         {"지표":"표준화 처리비율 S","단위":"%","시군구 수":len(scores),"최소":scores["전국 고정가중 표준화 S_r(%)"].min(),"중앙값":scores["전국 고정가중 표준화 S_r(%)"].median(),"최대":scores["전국 고정가중 표준화 S_r(%)"].max()},
+        {"지표":"기대 비율 E(간접표준화)","단위":"%","시군구 수":len(indirect),"최소":indirect["기대 비율 E_r(%)"].min(),"중앙값":indirect["기대 비율 E_r(%)"].median(),"최대":indirect["기대 비율 E_r(%)"].max()},
+        {"지표":"실제/기대 R/E(주 지표)","단위":"배","시군구 수":len(indirect),"최소":indirect["실제/기대 R/E"].min(),"중앙값":indirect["실제/기대 R/E"].median(),"최대":indirect["실제/기대 R/E"].max()},
         {"지표":"구성 차이 R-S","단위":"%p","시군구 수":len(scores),"최소":scores["구성 차이 R-S(%p)"].min(),"중앙값":scores["구성 차이 R-S(%p)"].median(),"최대":scores["구성 차이 R-S(%p)"].max()},
     ])
-    files={"scores":scores,"descriptive_summary":descriptive_summary,"contributions":contributions,"weight_sensitivity":sensitivity,"weight_sensitivity_summary":sens_summary,"weight_stability_by_region":stability,"national_weights":weights}
+    files={"scores":scores,"indirect_standardization":indirect,"descriptive_summary":descriptive_summary,"contributions":contributions,"weight_sensitivity":sensitivity,"weight_sensitivity_summary":sens_summary,"weight_stability_by_region":stability,"national_weights":weights}
     for name,frame in files.items():frame.to_csv(tables/f"{name}.csv",index=False,encoding="utf-8-sig")
     figs,highlight=_plots(scores)
     for name,fig in figs.items():
@@ -265,7 +268,7 @@ def run(root=ROOT,output_root=None):
           f"법령 연결 상태 {summary['law_linkage_status']}, 버전 메타데이터 대조 {summary['law_verified_document_version_rows']}건, 조문 근거 {summary['law_article_evidence_rows']}행입니다. "
           "2024년 시행일을 가진 연혁 버전의 제목 검색 결과이며, 2024년에 유효했던 전체 조례나 연중 적용기간을 확인한 목록은 아닙니다. "
           f"시군구 연간 생활폐기물 처리량과 정책의 검증 결합은 {summary['verified_join_rows']}행입니다.")
-    md=[f"# {TITLE}",f"\n생성: {generated}\n","## 해석범위\n",note,"\n같은 전국 기준 재질 가중치로 각 시군구의 4재질별 실측 처리비율을 다시 계산한 **기술 비교**입니다.\n","## 요약\n",f"지역 수 {len(scores)} · 재질별 처리행 {len(counties)} · 최대 |R-S|: {maxrow['시군구']} {summary['max_abs_shift_pp']:.2f}%p.\n","## 시군구 전체 결과\n",_md_table(scores),"\n## 가중치 민감도 요약\n",_md_table(sens_summary),"\n## 제한\n","- 전국 기준비중은 KOSIS 2024 전국 4재질 발생량입니다. 분자는 물질재활용 처리량이며 최종 재생원료 수율이 아닙니다.\n- 월별 행정코드·명칭 감사와 GIS 기준일 도형 검증을 각각 적용합니다. 행정명은 원표 기준입니다. 지역 간 반입·반출은 분석 범위에서 제외했습니다.\n- 시군구별 결과는 기술 통계입니다. 정책 자료가 없어 인과추론·정책 랭킹·회귀를 하지 않습니다.\n- 모든 지역에 같은 전국 가중치를 적용했습니다. 가중치 민감도 CSV에서 지역 평균·균등·해당 시군구 제외 전국 비중을 비교할 수 있습니다.\n","## 재현\n",f"`{manifest['reproduction_command']}`\n"]
+    md=[f"# {TITLE}",f"\n생성: {generated}\n","## 해석범위\n",note,"\n같은 전국 기준 재질 가중치로 각 시군구의 4재질별 실측 처리비율을 다시 계산한 **기술 비교**입니다.\n","## 요약\n",f"지역 수 {len(scores)} · 재질별 처리행 {len(counties)} · 최대 |R-S|: {maxrow['시군구']} {summary['max_abs_shift_pp']:.2f}%p.\n","## 시군구 전체 결과\n",_md_table(scores),"\n## 간접표준화(주 지표): 기대 비율 E와 R/E\n",'지표 선택: 시도 단위는 재질별 비율이 안정적이므로 같은 전국 구성을 적용하는 S(직접표준화)로 지역을 비교합니다. 시군구 단위는 재질별 비율이 작은 표본에 흔들리므로 전국 재질별 비율로 기대값을 만드는 E와 R/E(간접표준화)를 주 지표로 씁니다. R/E는 지역마다 자기 재질 구성을 가중치로 쓰므로 지역 간 엄밀한 우열이 아니라 기대 대비 성과로 읽습니다.'+"\n",_md_table(indirect),"\n## 가중치 민감도 요약\n",_md_table(sens_summary),"\n## 제한\n","- 전국 기준비중은 KOSIS 2024 전국 4재질 발생량입니다. 분자는 물질재활용 처리량이며 최종 재생원료 수율이 아닙니다.\n- 월별 행정코드·명칭 감사와 GIS 기준일 도형 검증을 각각 적용합니다. 행정명은 원표 기준입니다. 지역 간 반입·반출은 분석 범위에서 제외했습니다.\n- 시군구별 결과는 기술 통계입니다. 정책 자료가 없어 인과추론·정책 랭킹·회귀를 하지 않습니다.\n- 모든 지역에 같은 전국 가중치를 적용했습니다. 가중치 민감도 CSV에서 지역 평균·균등·해당 시군구 제외 전국 비중을 비교할 수 있습니다.\n","## 재현\n",f"`{manifest['reproduction_command']}`\n"]
     md.extend(["\n## 논문용 그림\n", map_note + "\n", *(
         f"- {title} · [PDF]({publication}/{name}.pdf) · [CSV]({publication}/{name}.csv) · [캡션]({publication}/{name}.md)"
         for name, title in static_titles.items()
@@ -275,7 +278,7 @@ def run(root=ROOT,output_root=None):
         md.extend(["\n## 법령 조문 근거\n","[조문 근거 CSV](../../tables/regional_indicator_sigungu/ordinance_article_evidence.csv)는 법령명·버전 일련번호·조문 위치·공식 원문 링크·원문 해시를 보존합니다. 재질·수거방식의 언급은 검토 단서이며 운영정책의 시행 증거가 아닙니다.\n"])
     md.extend(followup_md)
     (report/"report.md").write_text("\n".join(md)+"\n",encoding="utf-8")
-    body=f'<header><h1>{TITLE}</h1><p>{html.escape(note)}</p><p><a href="report.md">Markdown 보고서</a></p></header><main>'+"".join(sections)+f'<section><h2>가중치 민감도 요약</h2>{sens_summary.to_html(index=False,float_format=lambda x:f"{x:.3f}")}<h2>상세 지표 전체</h2><p><a href="../../tables/regional_indicator_sigungu/scores.csv">scores.csv</a> · <a href="../../tables/regional_indicator_sigungu/contributions.csv">contributions.csv</a> · <a href="../../tables/regional_indicator_sigungu/weight_sensitivity.csv">weight_sensitivity.csv</a></p><p>재현: <code>{manifest["reproduction_command"]}</code></p></section></main>'
+    body=f'<header><h1>{TITLE}</h1><p>{html.escape(note)}</p><p><a href="report.md">Markdown 보고서</a></p></header><main>'+"".join(sections)+f'<section><h2>간접표준화(주 지표): 기대 비율 E와 R/E</h2><p>{html.escape('지표 선택: 시도 단위는 재질별 비율이 안정적이므로 같은 전국 구성을 적용하는 S(직접표준화)로 지역을 비교합니다. 시군구 단위는 재질별 비율이 작은 표본에 흔들리므로 전국 재질별 비율로 기대값을 만드는 E와 R/E(간접표준화)를 주 지표로 씁니다. R/E는 지역마다 자기 재질 구성을 가중치로 쓰므로 지역 간 엄밀한 우열이 아니라 기대 대비 성과로 읽습니다.')}</p>{indirect.to_html(index=False,float_format=lambda x:f"{x:.3f}")}</section><section><h2>가중치 민감도 요약</h2>{sens_summary.to_html(index=False,float_format=lambda x:f"{x:.3f}")}<h2>상세 지표 전체</h2><p><a href="../../tables/regional_indicator_sigungu/scores.csv">scores.csv</a> · <a href="../../tables/regional_indicator_sigungu/contributions.csv">contributions.csv</a> · <a href="../../tables/regional_indicator_sigungu/weight_sensitivity.csv">weight_sensitivity.csv</a></p><p>재현: <code>{manifest["reproduction_command"]}</code></p></section></main>'
     summary_html=descriptive_summary.to_html(index=False,float_format=lambda x:f"{x:.3f}")
     body=body.replace("<main>",f'<main><section><h2>시군구 분포 요약</h2>{summary_html}</section>')
     if summary["law_linkage_verified"]:

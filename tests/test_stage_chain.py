@@ -138,3 +138,23 @@ class ScopeCheckTests(unittest.TestCase):
         flags, without_metal = scope_check(materials, population, 2024)
         self.assertEqual(flags[["geography", "material"]].values.tolist(), [["A", "폐금속류"]])
         self.assertIn("collection_rate_R_pct_without_폐금속류", without_metal.columns)
+
+
+class MetricComparisonTests(unittest.TestCase):
+    def test_official_style_rates_use_region_total_rows(self):
+        from src.analysis.stage_chain import official_style_rates
+        raw = pd.DataFrame(dict(class_1_path=["전국 > 합계"] * 3 + ["전국 > 혼합 > 소계"],
+                                processing_method=["발생량", "재활용 소계(물질+에너지)", "물질재활용", "발생량"],
+                                value=["200", "120", "80", "999"]))
+        out = official_style_rates(raw).loc["전국"]
+        self.assertAlmostEqual(out.official_style_pct, 60.0)
+        self.assertAlmostEqual(out.all_items_material_pct, 40.0)
+
+    def test_metric_comparison_real_2024_matches_known_values(self):
+        from src.analysis.stage_chain import metric_comparison
+        materials = load_years(["2024"])
+        raw = pd.read_csv(ROOT / "data/processed/kosis/DT_106N_29_2020005_2024.csv", dtype=str)
+        out = metric_comparison(materials, raw, 2024).set_index("geography")
+        self.assertAlmostEqual(out.loc["전국", "R_pct"], 43.06, places=2)
+        self.assertAlmostEqual(out.loc["전국", "R_over_E"], 1.0)
+        self.assertEqual(out.loc["경북", "rank_S_pct"], 17)

@@ -11,7 +11,7 @@ import plotly.io as pio
 import yaml
 from src.model import ROOT
 from src.regional_data.followup_reporting import followup_report
-from .standardization import MATERIALS, compute_standardization
+from .standardization import MATERIALS, compute_standardization, compute_indirect_standardization
 from src.regional_data.audit_reporting import current_audit_fields,audit_note
 from src.regional_data.ordinance_evidence import current_ordinance_fields
 from src.visualization.charts import dumbbell, heatmap, interval, label_axes, new_chart, slope, stacked_barh
@@ -169,6 +169,31 @@ def run(root=ROOT, output_root=None):
            "weight_stability_by_region":stability.reset_index(drop=True),
            "weight_sensitivity_summary":sensitivity_summary,"national_weights":weights}
     for name,frame in files.items():frame.to_csv(tables/f"{name}.csv",index=False,encoding="utf-8-sig")
+    indirect = compute_indirect_standardization(materials)
+    indirect.to_csv(tables/"indirect_standardization.csv", index=False, encoding="utf-8-sig")
+    files["indirect_standardization"] = indirect
+    comparison_md, comparison_html = [], ""
+    raw_table_path = root/"data/processed/kosis/DT_106N_29_2020005_2024.csv"
+    if raw_table_path.exists():
+        from .stage_chain import metric_comparison
+        h_path = output/"tables/stage_chain/h_regional_range.csv"
+        comparison = metric_comparison(materials, pd.read_csv(raw_table_path, dtype=str), 2024,
+                                       pd.read_csv(h_path) if h_path.exists() else None)
+        labels = {"geography":"지역","official_style_pct":"기존 방식(전체 품목, 물질+에너지, %)","all_items_material_pct":"전체 품목 물질재활용(%)",
+                  "four_materials_total_pct":"4재질 물질+에너지(%)","R_pct":"R 수거 단계(%)","S_pct":"S(%)","E_pct":"E(%)","R_over_E":"R/E",
+                  "H_low_pct":"H 하한(%)","H_high_pct":"H 상한(%)","H_mid_pct":"H 중간(%)","rank_official_style_pct":"기존 순위",
+                  "rank_R_pct":"R 순위","rank_S_pct":"S 순위","rank_R_over_E":"R/E 순위","rank_H_mid_pct":"H 중간 순위"}
+        comparison = comparison.rename(columns=labels).sort_values("기존 방식(전체 품목, 물질+에너지, %)", ascending=False)
+        comparison.to_csv(tables/"metric_comparison.csv", index=False, encoding="utf-8-sig")
+        files["metric_comparison"] = comparison
+        comparison_text = ("기존 재활용률은 생활폐기물 전체 품목의 재활용 소계(물질재활용+에너지회수)를 발생량으로 나눈 값입니다. "
+                           "에너지회수 제외, 4재질 한정, 선별·재처리 손실 반영을 차례로 적용하면 같은 지역의 값과 순위가 달라집니다.")
+        comparison_md = ["\n## 기존 재활용률과 새 지표 비교\n", comparison_text+"\n", _md_table(comparison)]
+        comparison_html = "<h2>기존 재활용률과 새 지표 비교</h2><p>"+html.escape(comparison_text)+"</p>"+comparison.to_html(index=False,float_format=lambda x:f"{x:.2f}")
+    indirect_text = ("간접표준화는 지역의 실제 재질 구성에 전국 재질별 비율을 적용해 기대 비율 E를 만들고, 실제 R과 비교합니다. "
+                     "R-전국 차이는 구성 효과(E-전국)와 성과 차이(R-E)로 나뉩니다. "+'지표 선택: 시도 단위는 재질별 비율이 안정적이므로 같은 전국 구성을 적용하는 S(직접표준화)로 지역을 비교합니다. 시군구 단위는 재질별 비율이 작은 표본에 흔들리므로 전국 재질별 비율로 기대값을 만드는 E와 R/E(간접표준화)를 주 지표로 씁니다. R/E는 지역마다 자기 재질 구성을 가중치로 쓰므로 지역 간 엄밀한 우열이 아니라 기대 대비 성과로 읽습니다.')
+    indirect_md = ["\n## 간접표준화: 기대 비율 E와 R/E\n", indirect_text+"\n", _md_table(indirect)]
+    indirect_html = "<h2>간접표준화: 기대 비율 E와 R/E</h2><p>"+html.escape(indirect_text)+"</p>"+indirect.to_html(index=False,float_format=lambda x:f"{x:.3f}")
     scope_md, scope_html = [], ""
     population_path = root/"data/processed/kosis_population_sido.csv"
     if population_path.exists():
@@ -271,7 +296,7 @@ def run(root=ROOT, output_root=None):
         "## 산식\n", "재질별 수거 단계 비율 `p_rm=M_rm/G_rm`, 지역 내 발생비중 `a_rm=G_rm/Σ_m G_rm`, 2024년 전국 발생량 기준비중 `w_m=G_전국,m/Σ_m G_전국,m`을 사용합니다. `R_r=100Σa_rm p_rm`, `S_r=100Σw_m p_rm`, 구성 차이 `R_r-S_r=100Σ(a_rm-w_m)p_rm`입니다. 전국 행은 17개 시도 합계에 더하지 않습니다.\n",
         "## 기준 가중치\n",_md_table(weights_display),"\n## 시도 결과\n",_md_table(scores),"\n## 구성 기여도\n",_md_table(contributions),"\n## 가중치 민감도\n",_md_table(sensitivity_summary),"\n## 회귀분석\n"]
     md.append(inference["reason"]+"\n")
-    md.extend(scope_md)
+    md.extend(comparison_md + indirect_md + scope_md)
     md.extend(["\n## 지역별 가중치 안정성\n",f"불안정 기준은 점수 범위 {thresholds.get('score_span_pp',5.0)}%p 초과 또는 순위 범위 {thresholds.get('rank_span',3)} 초과입니다. 이는 가중치 민감성 경고선이며 통계적 유의성 기준이 아닙니다.\n",_md_table(stability),"\n## 시군구·정책 자료 상태\n",note,"\n## 재현\n",f"`{manifest['reproduction_command']}`","\n출처: [KOSIS 2024 생활폐기물 통계](https://kosis.kr/statHtml/statHtml.do?orgId=106&tblId=DT_106N_29_2020005), [한국폐기물협회 2024 전국 통계 원문](https://kwaste.or.kr/data/01.php).\n","## 한계\n","- 대응 4품목만 포함하며 복합·영농폐기물 등은 제외했습니다. 처리비율 분자는 물질재활용 처리량이고 최종 재생원료 생산량이 아닙니다. 분리배출분은 선별 잔재를 빼지 않고 기록되므로 R은 수거 단계 비율(C/G)입니다. 최종 회수 지표 H는 단계 분해 결과(`scripts/run_stage_chain.py`)를 봅니다.\n- 표준화는 수거 단계 비율의 구성만 고정합니다. 지역 간 시설·반입·반출·집계경계·정책 차이는 통제하지 않습니다.\n- 민감도 기준은 전국 발생비중, 시도별 재질구성 평균, 균등, 해당 시도를 제외한 전국 구성입니다. 순위 변화는 가중치 선택에 대한 설명이지 정책 우열이 아닙니다.\n- 시도 17개는 관측 전수 집계이므로 회귀·p값은 보고하지 않습니다.\n- 정책 시행지역·대상범위의 공식 자료가 없으므로 정책별 비교는 하지 않습니다.\n"])
     if summary["law_linkage_verified"]:
         md.extend(["\n## 법령 조문 근거\n","[조문 근거 CSV](../../tables/regional_indicator/ordinance_article_evidence.csv)는 법령명·버전 일련번호·조문 위치·공식 원문 링크·원문 해시를 보존합니다. 재질·수거방식의 언급은 검토 단서이며 운영정책의 시행 증거가 아닙니다.\n"])
@@ -285,7 +310,7 @@ def run(root=ROOT, output_root=None):
     scores_html=scores.to_html(index=False,float_format=lambda x:f"{x:.3f}")
     sensitivity_html=sensitivity_summary.to_html(index=False,float_format=lambda x:f"{x:.3f}")
     stability_html=stability.to_html(index=False)
-    body=(f'<header><p>2024년 실제 KOSIS 행정통계 · 17개 시도 · 출처 해시 기록</p><h1>{TITLE}</h1><p>재질 구성을 전국 실측 발생량 비중으로 고정한 비교 지표입니다. 정책효과 또는 최종 재생원료 수율을 뜻하지 않습니다.</p><p><a href="report.md">Markdown 보고서</a></p></header><main><section><h2>기준 가중치와 시도별 지표</h2>'+weights_html+scores_html+'</section>'+"".join(sections)+'<section><h2>가중치 민감도 요약</h2>'+sensitivity_html+'<h2>시도별 안정성 표시</h2>'+stability_html+scope_html+'<h2>회귀분석</h2>'+inference_html+'<h2>시군구·정책 자료 상태</h2><p>'+html.escape(note)+'</p><h2>재현</h2><code>'+html.escape(manifest["reproduction_command"])+'</code></section><footer><p>자료: <a href="https://kosis.kr/statHtml/statHtml.do?orgId=106&amp;tblId=DT_106N_29_2020005">KOSIS 표</a> · <a href="https://kwaste.or.kr/data/01.php">2024 전국 폐기물 통계 원문</a></p></footer></main>')
+    body=(f'<header><p>2024년 실제 KOSIS 행정통계 · 17개 시도 · 출처 해시 기록</p><h1>{TITLE}</h1><p>재질 구성을 전국 실측 발생량 비중으로 고정한 비교 지표입니다. 정책효과 또는 최종 재생원료 수율을 뜻하지 않습니다.</p><p><a href="report.md">Markdown 보고서</a></p></header><main><section><h2>기준 가중치와 시도별 지표</h2>'+weights_html+scores_html+'</section>'+"".join(sections)+'<section><h2>가중치 민감도 요약</h2>'+sensitivity_html+'<h2>시도별 안정성 표시</h2>'+stability_html+comparison_html+indirect_html+scope_html+'<h2>회귀분석</h2>'+inference_html+'<h2>시군구·정책 자료 상태</h2><p>'+html.escape(note)+'</p><h2>재현</h2><code>'+html.escape(manifest["reproduction_command"])+'</code></section><footer><p>자료: <a href="https://kosis.kr/statHtml/statHtml.do?orgId=106&amp;tblId=DT_106N_29_2020005">KOSIS 표</a> · <a href="https://kwaste.or.kr/data/01.php">2024 전국 폐기물 통계 원문</a></p></footer></main>')
     if summary["law_linkage_verified"]:
         body=body.replace("<footer>",'<section><h2>법령 조문 근거</h2><p><a href="../../tables/regional_indicator/ordinance_article_evidence.csv">조문 근거 CSV</a>에서 법령 버전·조문 위치·공식 원문·해시를 확인할 수 있습니다. 조문 언급을 실제 운영정책의 증거로 환산하지 않습니다.</p></section><footer>')
     page='<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'+TITLE+'</title><style>body{margin:0;background:#f3f6f5;color:#172e35;font:16px/1.65 "Malgun Gothic",sans-serif}header,main{max-width:1200px;margin:auto;padding:28px}header{padding-top:44px}section{background:white;border:1px solid #dbe5e4;border-radius:12px;margin:22px 0;padding:24px;overflow:auto}h1{font-size:32px}table{border-collapse:collapse;font-size:12px;display:block;overflow:auto;max-height:480px}td,th{padding:7px;border-bottom:1px solid #e1e8e7;white-space:nowrap;text-align:right}th{position:sticky;top:0;background:#eef4f3}a{color:#126c78}footer{max-width:1200px;margin:auto;padding:24px;color:#52666c}</style>'+body+'</html>'

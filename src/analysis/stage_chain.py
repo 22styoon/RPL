@@ -193,6 +193,45 @@ def basket_sensitivity(materials, year, drop):
     return out
 
 
+def official_style_rates(raw_table):
+    """KOSIS 원표 '지역 > 합계' 행에서 기존 방식 재활용률(재활용 소계/발생량)과 전체 품목 물질재활용 비율."""
+    data = raw_table.copy()
+    data["value"] = pd.to_numeric(data.value, errors="coerce")
+    path = data.class_1_path.astype(str)
+    total = data.loc[path.str.endswith(" > 합계") & path.str.count(" > ").eq(1)].copy()
+    total["geography"] = total.class_1_path.str.split(" > ").str[0]
+    pivot = total.pivot_table(index="geography", columns="processing_method", values="value", aggfunc="sum")
+    need = {"발생량", "재활용 소계(물질+에너지)", "물질재활용"}
+    if not need.issubset(pivot.columns):
+        raise ValueError("원표 합계 행에 발생량·재활용 소계·물질재활용이 필요합니다.")
+    return pd.DataFrame({"official_style_pct": 100 * pivot["재활용 소계(물질+에너지)"] / pivot["발생량"],
+                         "all_items_material_pct": 100 * pivot["물질재활용"] / pivot["발생량"]})
+
+
+def metric_comparison(materials, raw_table, year, h_range=None):
+    """기존 재활용률 → 4재질 → R → S·R/E → H를 지역별로 한 표에 놓고 순위를 붙인다."""
+    data = materials.loc[materials.year == year] if "year" in materials else materials
+    nat = data.loc[data.geography == "전국"].set_index("material").reindex(MATERIALS)
+    p_nat, w = nat.material_recycling_t / nat.generated_t, nat.generated_t / nat.generated_t.sum()
+    rows = []
+    for geo, part in data.groupby("geography", sort=False):
+        part = part.set_index("material").reindex(MATERIALS)
+        g = part.generated_t.sum()
+        a, p = part.generated_t / g, part.material_recycling_t / part.generated_t
+        r, e = 100 * (a * p).sum(), 100 * (a * p_nat).sum()
+        rows.append(dict(geography=geo, four_materials_total_pct=100 * part.recycling_total_t.sum() / g,
+                         R_pct=r, S_pct=100 * (w * p).sum(), E_pct=e, R_over_E=r / e))
+    out = official_style_rates(raw_table).join(pd.DataFrame(rows).set_index("geography"), how="inner")
+    if h_range is not None:
+        h = h_range.set_index("geography")
+        out["H_low_pct"], out["H_high_pct"] = h.H_low_pct.reindex(out.index), h.H_high_pct.reindex(out.index)
+        out["H_mid_pct"] = (out.H_low_pct + out.H_high_pct) / 2
+    regions = out.index != "전국"
+    for column in [c for c in ("official_style_pct", "R_pct", "S_pct", "R_over_E", "H_mid_pct") if c in out]:
+        out.loc[regions, "rank_" + column] = out.loc[regions, column].rank(ascending=False, method="min")
+    return out.reset_index().rename(columns={"index": "geography"})
+
+
 def scope_check(materials, population, year, drop="폐금속류"):
     """한 해의 집계 범위 경고(1인당 발생량이 전국의 3배 초과)와 한 재질을 뺀 바스켓의 R/S·순위."""
     data = materials.assign(year=int(year))
@@ -233,6 +272,10 @@ def run(root=ROOT, output_root=None, years=("2021", "2022", "2023", "2024"), yea
         if sorting_rates is not None:
             results["sorting_rates_sido"] = sorting_rates
             results["h_regional_range"] = h_regional_range(materials, year, sorting_rates, yields)
+    raw_table_path = root / f"data/processed/kosis/DT_106N_29_2020005_{year}.csv"
+    if raw_table_path.exists():
+        results["metric_comparison"] = metric_comparison(materials, pd.read_csv(raw_table_path, dtype=str), year,
+                                                         results.get("h_regional_range"))
     for name, frame in results.items():
         frame.to_csv(tables / f"{name}.csv", index=False, encoding="utf-8-sig")
     profile, bounds, pc = results["separation_profile"], results["h_upper_bounds"], results["per_capita_generation"]
