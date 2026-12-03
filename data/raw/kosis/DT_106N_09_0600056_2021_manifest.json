@@ -1,0 +1,20 @@
+{
+  "source": "KOSIS OpenAPI",
+  "endpoint": "https://kosis.kr/openapi/Param/statisticsParameterData.do",
+  "parameters": {
+    "method": "getList",
+    "orgId": "106",
+    "tblId": "DT_106N_09_0600056",
+    "itmId": "ALL",
+    "prdSe": "F",
+    "startPrdDe": "2021",
+    "endPrdDe": "2021",
+    "objL1": "ALL"
+  },
+  "use": "폐기물 종류·처리방법별 잔재물 배출계수: 재처리 손실",
+  "retrieved_at": "2026-12-03T18:27:47+09:00",
+  "rows": 1241,
+  "sha256": "7081b454727dcd1ae86fd71fcf75cd50055571702a3fa9dcec2327b8d3c0d4e4",
+  "metadata_sha256": "e433097628bc52894365e625b9bf11458d5e74cd85f6cfa096aed13bfbd1f2a4",
+  "evidence_grade": "A"
+}

@@ -20,3 +20,5 @@ data/raw/RPL_Jeju_CSV_Codex/
 # 수원시 정보공개 자료와 전사표는 배포 권한 확인 전 로컬에서 사용
 data/raw/suwon_recycling_stations/
 data/raw/RPL_Suwon_CSV_Codex/
+# 자원순환정보시스템 연도별 결과표 zip(약 13~19 MB씩)과 압축 해제본은 로컬에서 재현
+data/raw/ris_waste_results/

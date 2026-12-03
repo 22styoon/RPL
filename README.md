@@ -22,6 +22,16 @@
 
 [최종 재생원료 F 확보 가능성, 공식 수거 운영근거 및 재현 결과](docs/f_output_and_collection_evidence_2026-11-22.md)
 
+## 수거 통계에서 최종 회수 지표로: 단계 분해 (2026-12-03)
+
+KOSIS 처리 통계로 계산한 R은 분리배출분을 선별 잔재 없이 재활용으로 기록하므로 **수거 단계 비율(C/G)**입니다. 최종 회수 지표 H는 `H = 수거(C/G) × 선별(I/C) × 재처리(F/I)`로 계산합니다. 선별률은 자원순환정보시스템 공공 선별시설 실적(2023~2024, 원본은 로컬 `data/raw/ris_waste_results/`), 재처리 수율은 KOSIS 2021 잔재물 배출계수 범위입니다. 2024년 전국 H는 21.5~33.2%(R 43.06%)이며 순위가 확정되는 시도는 없습니다. 보고서 범위는 2021~2024년입니다.
+
+```bash
+.venv/bin/python scripts/run_stage_chain.py
+```
+
+결과는 `outputs/tables/stage_chain/`과 앱의 **재활용 지표 연구** 메뉴에 표시됩니다. 17개 시도 구성비 회귀는 R이 같은 구성비로 계산되므로 보고하지 않습니다. [수집 계획과 정제 규칙](docs/data_acquisition_plan_2026-12-03.md) · [코드 작업 목록](docs/code_worklist_2026-12-03.md)
+
 ## 재활용률의 국제 비교 지표 연구
 
 **국가마다 다른 재활용률의 계산 기준을 맞춘 뒤 비교한다.** [전체 연구 보고서](docs/recycling_indicator_study.md)는 선행연구와 공식 기준 22항목을 검토하고, 같은 폐기물 범위·발생국·발생연도의 최종 재생물질 회수율 H와 공통 재질 구성의 표준화 지표 S를 제안합니다. 산식의 정당성·인과 해석·검증 설계를 함께 설명합니다. [근거 원장](data/indicator_sources.json) · [입력 계약](docs/indicator_data_contract.md)

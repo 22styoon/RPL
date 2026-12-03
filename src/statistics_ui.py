@@ -262,7 +262,7 @@ def render_regional_indicator():
         st.code(r".\.venv\Scripts\python scripts/audit_regional_boundaries.py --check-only",language="powershell")
         st.caption("이 확인 명령은 저장된 입력과 증빙만 검사합니다. 입력이 바뀌었으면 월별 감사를 다시 실행한 뒤 정책 결합과 보고서를 재생성하세요.")
         st.code(".\\.venv\\Scripts\\python scripts/audit_regional_boundaries.py\n.\\.venv\\Scripts\\python scripts/join_regional_policy.py --year 2024\n.\\.venv\\Scripts\\python run_statistical_analysis.py",language="powershell")
-    for key,title,table_name in (("scores","관측 R과 표준화 S","scores"),("contributions","재질별 R-S 기여도","contributions"),("weight_sensitivity","가중치 민감도","weight_sensitivity")):
+    for key,title,table_name in (("scores","수거 단계 R과 표준화 S","scores"),("contributions","재질별 R-S 기여도","contributions"),("weight_sensitivity","가중치 민감도","weight_sensitivity")):
         figure=artifact_path(f"figures/regional_indicator/{key}.json")
         st.plotly_chart(pio.read_json(figure),width="stretch",key="regional_indicator_"+key)
         csv_path=artifact_path(f"tables/regional_indicator/{table_name}.csv")
@@ -274,14 +274,7 @@ def render_regional_indicator():
         with st.expander("시도별 점수·순위 민감 경고"):
             st.dataframe(pd.read_csv(stability_path),hide_index=True)
             st.download_button("민감도 경고 CSV",stability_path.read_bytes(),stability_path.name,"text/csv",key="regional_download_stability")
-    with st.expander("보조 회귀·진단 결과"):
-        for name in ("inference_tests","inference_coefficients","inference_vif","inference_diagnostics","inference_leave_one_out"):
-            csv_path=artifact_path(f"tables/regional_indicator/{name}.csv")
-            if csv_path.exists():
-                st.markdown("**"+name+"**")
-                st.dataframe(pd.read_csv(csv_path),hide_index=True)
-                st.download_button(name+" CSV",csv_path.read_bytes(),csv_path.name,"text/csv",key="regional_download_"+name)
-        st.warning("R은 재질 구성과 재질별 처리비율의 산술 결합입니다. 회귀 p값은 지표 타당성이나 정책효과를 증명하지 않습니다.")
+    st.caption("17개 시도 전수 집계에서 R이 재질 구성비로 계산되므로 구성비 회귀는 보고하지 않습니다.")
     st.info(regional_boundary_caption(summary))
     if "gis_boundary_status" in summary:
         gis = {
@@ -339,6 +332,37 @@ def render_regional_indicator():
         file=directory/name
         if file.exists():st.download_button("지역 분석 보고서 "+name+(" (과거 저장 결과)" if summary["cached_report_stale"] else ""),file.read_bytes(),name,"text/html" if name.endswith("html") else "text/markdown",key="regional_report_"+name)
 
+def render_stage_chain():
+    st.markdown("#### 수거 통계에서 최종 회수 지표 H로: 단계 분해")
+    st.caption("H = 수거(C/G) × 선별(I/C) × 재처리(F/I). KOSIS 처리 통계의 R은 수거 단계 값이며, 선별률은 공공 선별시설 실적, 재처리 수율은 2021 잔재물 배출계수 범위입니다.")
+    manifest_path=OUTPUT/"tables/stage_chain/manifest.json"
+    regional_path=OUTPUT/"tables/stage_chain/h_regional_range.csv"
+    if not manifest_path.exists():
+        st.info("단계 분해 결과가 아직 없습니다.")
+        st.code("python scripts/run_stage_chain.py",language="bash")
+        if st.button("보유 자료로 단계 분해 계산",key="build_stage_chain"):
+            from src.analysis.stage_chain import run
+            run();st.rerun()
+        return
+    summary=json.loads(manifest_path.read_text(encoding="utf-8"))["summary"]
+    columns=st.columns(3)
+    columns[0].metric("전국 수거 단계 비율 R",f'{summary["national_R_pct"]:.2f}%')
+    if "national_H_regional_sorting_pct" in summary:
+        low,high=summary["national_H_regional_sorting_pct"]
+        s_low,s_high=summary["national_sorting_facility_pct"]
+        columns[1].metric("전국 H 구간",f"{low:.1f}~{high:.1f}%")
+        columns[2].metric("전국 공공 선별률",f"{s_low:.1f}~{s_high:.1f}%")
+    elif "national_H_scenario_pct" in summary:
+        low,high=summary["national_H_scenario_pct"]
+        columns[1].metric("전국 H 구간(구로구 선별률)",f"{low:.1f}~{high:.1f}%")
+    if regional_path.exists():
+        table=pd.read_csv(regional_path).rename(columns={"geography":"지역","collection_rate_R_pct":"R(%)","sorting_strict":"선별률 엄격",
+            "sorting_lenient":"선별률 완화","sorting_source":"선별률 출처","H_low_pct":"H 하한(%)","H_high_pct":"H 상한(%)",
+            "H_mid_pct":"H 중간(%)","rank_R":"R 순위","rank_H_mid":"H 중간 순위","rank_best":"가능한 최고 순위","rank_worst":"가능한 최저 순위"})
+        st.dataframe(table.sort_values("H 중간(%)",ascending=False),hide_index=True)
+        st.caption("구간이 겹치는 지역은 순위를 확정할 수 없습니다. 공공 선별시설만 포함하며, 구간은 신뢰구간이 아닌 시나리오 범위입니다.")
+
+
 def render_recycling_indicator():
     st.subheader("재활용률의 국제 비교: 지표 설계와 근거")
     directory=OUTPUT/"reports/recycling_indicator"
@@ -360,6 +384,7 @@ def render_recycling_indicator():
     st.markdown("**H**는 같은 범위·원산지·발생연도의 폐기물에서 얻은 최종 재생물질의 비율입니다. **S**는 재질 구성을 공통 가중치로 고정한 비교값입니다.")
     st.latex(r"H=100\frac{\sum_m F_m}{\sum_m G_m},\qquad S=100\sum_m w_m^*\frac{F_m}{G_m}")
     st.info("현재 국내 자료는 처리량입니다. 새 최종 H/S 국가값과 특정 정책의 인과효과는 아직 식별되지 않았습니다. 아래 실측 그림과 가상 설명을 구분해 확인하세요.")
+    render_stage_chain()
     if "jeju_case" in summary:
         st.caption(f"제주시 센터 6품목의 수거 단계 사례는 '{JEJU_MENU}'에서 확인하세요. " + JOIN_NOTE)
     st.caption("0.2·0.3·0.5는 한국 EPR 의무율 산정용 과거 실적 가중치입니다. 통상 의무율 산정연도 t에서 t−4·t−3·t−2에 적용하며 국가 연간 실적률의 보편 산식과 다릅니다.")
@@ -408,7 +433,7 @@ def render_recycling_indicator():
                 st.dataframe(witness[["endpoint","material","weight","rate_a","rate_b","gap_contribution_pp"]].rename(columns={"endpoint":"극값 방향","material":"재질","weight":"공통 가중치","rate_a":"A 처리비율(0–1)","rate_b":"B 처리비율(0–1)","gap_contribution_pp":"차이 기여도(%p)"}),hide_index=True)
                 ranks=pd.read_csv(artifact_path("tables/recycling_indicator/weight_rank_outer.csv"))
                 st.dataframe(ranks.loc[ranks.domain.eq(domain),["entity","rank_lower_outer","rank_upper_outer","score_lower_pct","score_upper_pct"]].rename(columns={"entity":"시도","rank_lower_outer":"순위 외곽 하한","rank_upper_outer":"순위 외곽 상한","score_lower_pct":"점수 하한(%)","score_upper_pct":"점수 상한(%)"}),hide_index=True)
-                st.caption("순위는 쌍별 보장에서 얻은 보수적 외곽 범위입니다. 양 끝 순위가 실제 하나의 가중치에서 달성된다는 보장은 없으며 신뢰구간이 아닙니다.")
+                st.caption("순위는 쌍별 보장에서 얻은 보수적 외곽 범위입니다. 양 끝 순위가 실제 하나의 가중치에서 달성된다는 보장은 없으며 신뢰구간이 아닙니다. 가중치 불확실성만 다루며, 지역별 선별률·재처리 수율의 영향은 아래 단계 분해(H 구간)에서 봅니다.")
                 for name in ("weight_comparisons","weight_witnesses","weight_rank_outer","weight_reference_vertices","weight_domain_bounds"):
                     path=artifact_path(f"tables/recycling_indicator/{name}.csv")
                     st.download_button(name+" CSV",path.read_bytes(),path.name,"text/csv",key="indicator_download_"+name)

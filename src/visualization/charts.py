@@ -108,7 +108,7 @@ def line_series(ax, x, y, *, label=None, index=0):
                    markersize=4, linewidth=1.3, label=label)
 
 
-def dumbbell(ax, labels, observed, standardized, *, names=("관측 R", "표준화 S")):
+def dumbbell(ax, labels, observed, standardized, *, names=("수거 단계 R", "표준화 S")):
     ticks = categorical_ticks(ax, labels, horizontal=True)
     ax.hlines(ticks, observed, standardized, color="0.53", linewidth=1.2, zorder=2)
     ax.scatter(observed, ticks, marker="o", s=47, facecolors="none", edgecolors="#234969",

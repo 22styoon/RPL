@@ -3,7 +3,6 @@ import pandas as pd
 import pytest
 
 from src.analysis.standardization import MATERIALS, REGIONS, compute_standardization
-from src.analysis.regional_inference import run_composition_diagnostics
 from src.analysis.regional_indicator_report import run as run_regional_report
 from src.analysis.sigungu_indicator_report import run as run_sigungu_report
 from src.regional_data.geocodes import normalize_mois
@@ -29,7 +28,7 @@ def synthetic_frame():
 def test_same_material_rates_produce_invariant_standardized_scores():
     scores, *_ = compute_standardization(synthetic_frame())
     assert np.ptp(scores["전국 고정가중 표준화 S_r(%)"].to_numpy()) < 1e-10
-    assert scores["관측 처리비율 R_r(%)"].nunique() > 1
+    assert scores["수거 단계 비율 R_r(%)"].nunique() > 1
 
 
 def test_contribution_identity_weights_and_bounds():
@@ -61,15 +60,10 @@ def test_invalid_measurements_are_rejected(change):
     with pytest.raises(ValueError):compute_standardization(frame)
 
 
-def test_actual_kosis_produces_17_sido_rows_and_diagnostics():
+def test_actual_kosis_produces_17_sido_rows():
     frame=pd.read_csv("data/processed/kosis_materials_2024.csv")
     scores,contributions,sensitivity,_,_=compute_standardization(frame)
     assert len(scores)==17 and len(contributions)==68 and len(sensitivity)==68
-    result=run_composition_diagnostics(frame)
-    assert result["status"]=="computed" and result["n"]==17
-    assert set(result["tests"]["공분산"])=={"일반 OLS","HC0 강건","HC3 강건"}
-    assert len(result["leave_one_out"])==17
-    assert len(result["diagnostics"])==17
 
 
 def test_mois_special_city_unit_maps_to_workbook_name_explicitly():
@@ -114,3 +108,31 @@ def test_offline_sigungu_report_uses_229_real_regions(tmp_path):
     assert manifest["summary"]["verified_join_rows"]==0
     assert (tmp_path/"reports/regional_indicator_sigungu/index.html").exists()
     assert "tables/regional_indicator_sigungu/scores.csv" in manifest["artifacts"]
+
+
+def test_indirect_standardization_decomposes_gap():
+    from src.analysis.standardization import compute_indirect_standardization
+    frame=pd.read_csv("data/processed/kosis_materials_2024.csv")
+    out=compute_indirect_standardization(frame).set_index("시도")
+    gap=out["수거 단계 비율 R_r(%)"]-out["전국 R(%)"]
+    assert np.allclose(gap,out["구성 효과 E-전국(%p)"]+out["성과 차이 R-E(%p)"])
+    assert out.loc["제주","기대 비율 E_r(%)"]>out.drop("제주")["기대 비율 E_r(%)"].max()
+    # R/E는 재질별 상대성과 p_rm/p_전국,m의 가중평균이므로 그 최소·최대 사이에 있다.
+    nat=frame[frame.geography=="전국"].set_index("material")
+    jeju=frame[frame.geography=="제주"].set_index("material")
+    ratio=(jeju.material_recycling_t/jeju.generated_t)/(nat.material_recycling_t/nat.generated_t)
+    assert ratio.min()<=out.loc["제주","실제/기대 R/E"]<=ratio.max()
+
+
+def test_variance_inflation_is_at_least_one_and_one_at_national_mix():
+    from src.analysis.standardization import compute_indirect_standardization
+    frame=pd.read_csv("data/processed/kosis_materials_2024.csv")
+    out=compute_indirect_standardization(frame).set_index("시도")
+    assert (out["S 분산 팽창 D"]>=1-1e-12).all()
+    assert out.loc["제주","S 분산 팽창 D"]==out["S 분산 팽창 D"].max()
+    # 구성이 전국과 같으면 D=1 (Cauchy–Schwarz 등호 조건)
+    nat=frame[frame.geography=="전국"].copy()
+    clone=nat.assign(geography="서울",generated_t=nat.generated_t/2,material_recycling_t=nat.material_recycling_t/2)
+    synthetic=pd.concat([nat,clone,*(frame[frame.geography==g] for g in ["부산","대구"])])
+    d=compute_indirect_standardization(synthetic,expected_regions=["서울","부산","대구"]).set_index("시도")
+    assert abs(d.loc["서울","S 분산 팽창 D"]-1)<1e-12

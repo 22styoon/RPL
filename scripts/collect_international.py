@@ -10,7 +10,7 @@ from src.external_data.common import ExternalDataError
 def collect_many(names,root=ROOT,year=2024):
     results=[]
     for name in names:
-        if name not in ("eurostat","nea","uk_waste","epa","oecd"):
+        if name not in ("eurostat","eurostat_packaging","nea","uk_waste","epa","oecd"):
             raise ValueError("등록하지 않은 해외 출처입니다.")
         module=import_module("src.external_data."+name)
         try:
@@ -25,7 +25,7 @@ def main(argv=None):
     if hasattr(sys.stdout,"reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
     parser=argparse.ArgumentParser(description="공식 해외 통계 원자료·SHA-256 보존")
-    parser.add_argument("--sources",nargs="+",choices=["eurostat","nea","uk_waste","epa","oecd"],default=["eurostat","nea","epa"])
+    parser.add_argument("--sources",nargs="+",choices=["eurostat","eurostat_packaging","nea","uk_waste","epa","oecd"],default=["eurostat","nea","epa"])
     parser.add_argument("--year",type=int,default=2024)
     parser.add_argument("--root",type=Path,default=ROOT)
     args=parser.parse_args(argv)
