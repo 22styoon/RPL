@@ -1,0 +1,102 @@
+import json
+import unittest
+import numpy as np
+import pandas as pd
+from src.model import ROOT
+from src.kosis import KosisError
+from src.kosis_analysis import aggregate_materials
+from src.kosis_population import normalize_population
+from src.analysis.stage_chain import (SEPARATED, MIXED, MATERIALS, separation_profile, per_capita, sorting_range,
+                                      h_upper_bounds, basket_sensitivity, load_years)
+
+
+def materials_frame(rows):
+    return pd.DataFrame([dict(geography=g, year=2024, material=m, generated_t=gen, material_recycling_t=rec)
+                         for g, m, gen, rec in rows])
+
+
+class StageChainUnitTests(unittest.TestCase):
+    def test_separation_profile_reports_share_and_recorded_recycling(self):
+        routes = pd.DataFrame([
+            dict(geography="A", year=2024, emission_route=SEPARATED, generated_t=40.0, recycling_total_t=40.0, material_recycling_t=40.0),
+            dict(geography="A", year=2024, emission_route=MIXED, generated_t=60.0, recycling_total_t=3.0, material_recycling_t=1.0),
+        ])
+        row = separation_profile(routes).iloc[0]
+        self.assertAlmostEqual(row.separated_share_pct, 40.0)
+        self.assertAlmostEqual(row.separated_recorded_recycled_pct, 100.0)
+        self.assertAlmostEqual(row.material_rate_pct, 41.0)
+
+    def test_unknown_route_is_rejected(self):
+        routes = pd.DataFrame([dict(geography="A", year=2024, emission_route="기타", generated_t=1.0, recycling_total_t=1.0)])
+        with self.assertRaises(ValueError):
+            separation_profile(routes)
+
+    def test_sorting_range_uses_observed_ratios(self):
+        guro = pd.DataFrame(dict(reference_year=[2022, 2023], handled_t=[100.0, 200.0], sorted_t=[60.0, 130.0]))
+        result = sorting_range(guro)
+        self.assertAlmostEqual(result["low"], 0.60)
+        self.assertAlmostEqual(result["high"], 0.65)
+        with self.assertRaises(ValueError):
+            sorting_range(guro.assign(sorted_t=[120.0, 130.0]))
+
+    def test_h_upper_is_collection_rate_times_sorting_and_lower_is_zero(self):
+        rows = [("전국", m, 100.0, 50.0) for m in MATERIALS] + [("A", m, 100.0, 80.0) for m in MATERIALS] \
+            + [("B", m, 100.0, 20.0) for m in MATERIALS]
+        out = h_upper_bounds(materials_frame(rows), 2024, dict(low=0.5, high=0.6)).set_index("geography")
+        self.assertAlmostEqual(out.loc["A", "collection_rate_R_pct"], 80.0)
+        self.assertAlmostEqual(out.loc["A", "H_upper_low_sorting_pct"], 40.0)
+        self.assertAlmostEqual(out.loc["A", "H_upper_high_sorting_pct"], 48.0)
+        self.assertEqual(out.loc["A", "H_lower_pct"], 0.0)
+        # 모든 지역에 같은 선별률을 곱하면 순위는 R과 같다.
+        self.assertTrue(out.rank_R.dropna().equals(out.rank_H_upper.dropna()))
+
+    def test_years_without_material_split_are_not_bounded(self):
+        rows = materials_frame([("전국", m, 100.0, np.nan) for m in MATERIALS])
+        with self.assertRaises(ValueError):
+            h_upper_bounds(rows, 2024, dict(low=0.5, high=0.6))
+
+    def test_basket_sensitivity_drops_one_material_and_ranks(self):
+        rows = [("전국", m, 100.0, 50.0) for m in MATERIALS]
+        rows += [("A", m, 100.0, 99.0 if m == "폐금속류" else 40.0) for m in MATERIALS]
+        rows += [("B", m, 100.0, 45.0) for m in MATERIALS]
+        out = basket_sensitivity(materials_frame(rows), 2024, "폐금속류").set_index("geography")
+        self.assertEqual(out.loc["A", "collection_rate_R_rank_4"], 1)
+        self.assertEqual(out.loc["A", "collection_rate_R_rank_without_폐금속류"], 2)
+
+    def test_per_capita_flags_scope_outliers(self):
+        materials = materials_frame([("전국", "폐금속류", 1000.0, 1.0), ("A", "폐금속류", 400.0, 1.0), ("B", "폐금속류", 100.0, 1.0)])
+        population = pd.DataFrame(dict(geography=["전국", "A", "B"], reference_year=[2024] * 3, population=[1e6, 1e5, 1e5]))
+        out = per_capita(materials, population).set_index("geography")
+        self.assertAlmostEqual(out.loc["A", "ratio_to_national"], 4.0)
+        self.assertTrue(out.loc["A", "scope_flag"])
+        self.assertFalse(out.loc["B", "scope_flag"])
+        with self.assertRaises(ValueError):
+            per_capita(materials, population.iloc[:2])
+
+    def test_population_requires_all_regions_and_matching_period(self):
+        record = dict(ORG_ID="101", TBL_ID="DT_1B040A3", PRD_DE="202412", C1="11", C1_NM="서울특별시", DT="1", UNIT_NM="명")
+        with self.assertRaises(KosisError):
+            normalize_population([record], "2024", "t")
+        with self.assertRaises(KosisError):
+            normalize_population([dict(record, PRD_DE="202312")], "2024", "t")
+
+
+class StageChainRealDataTests(unittest.TestCase):
+    def test_tables_before_2023_lack_material_split_and_stay_missing(self):
+        metadata = json.loads((ROOT / "data/raw/kosis/DT_106N_29_2020005_metadata.json").read_text(encoding="utf-8"))
+        frame = pd.read_csv(ROOT / "data/processed/kosis/DT_106N_29_2020005_2022.csv", dtype={"reference_year": str})
+        _, combined = aggregate_materials(frame, metadata)
+        self.assertEqual(len(combined), 72)
+        self.assertTrue(combined.material_recycling_t.isna().all())
+        self.assertFalse(combined.recycling_total_t.isna().any())
+
+    def test_kosis_collection_stage_matches_separation_share(self):
+        routes = load_years(["2024"], kind="routes")
+        profile = separation_profile(routes)
+        regions = profile.loc[profile.geography != "전국"]
+        self.assertGreater(regions.material_rate_pct.corr(regions.separated_share_pct), 0.9)
+        self.assertEqual(regions.separated_recorded_recycled_pct.median(), 100.0)
+
+
+if __name__ == "__main__":
+    unittest.main()

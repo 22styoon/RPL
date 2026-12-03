@@ -1,0 +1,165 @@
+"""수거 단계 행정통계(KOSIS)와 최종 회수 지표 H를 잇는 단계 분해.
+
+    H = F/G = (C/G) x (I/C) x (F/I)
+
+- C/G 수거: KOSIS 물질재활용 처리량 / 발생량. 분리배출 경로는 선별 잔재를 빼지 않고 거의 전량을
+  재활용으로 기록하므로, 기존 R은 최종 회수율이 아니라 이 수거 단계 값으로 해석한다.
+- I/C 선별 회수: 지역별 관측이 없다. 구로구 2022~2024 행정실적의 범위를 모든 지역에 같은
+  시나리오로 적용한다. 지역에 같은 배율을 곱하므로 순위는 R과 같다.
+- F/I 공정 수율: 한국 관측이 없어 물리적 한계 [0, 1]만 쓴다.
+
+결과는 추정치가 아니라 시나리오 상한이다. 결측을 0으로 채우지 않는다.
+"""
+import hashlib
+import json
+from pathlib import Path
+import numpy as np
+import pandas as pd
+from src.model import ROOT
+
+SEPARATED, MIXED = "재활용 가능자원 분리배출", "종량제방식 등 혼합배출"
+MATERIALS = ["폐지류", "폐합성수지류", "폐금속류", "폐유리류"]
+SCOPE_FLAG_RATIO = 3.0  # 1인당 발생량이 전국의 3배를 넘으면 집계 범위 확인 대상으로 표시한다.
+
+
+def load_years(years, root=ROOT, kind="materials"):
+    name = {"materials": "kosis_materials_{}.csv", "routes": "kosis_material_routes_{}.csv"}[kind]
+    frames = []
+    for year in years:
+        frame = pd.read_csv(Path(root) / "data/processed" / name.format(year), encoding="utf-8-sig")
+        frames.append(frame.assign(year=int(year)))
+    return pd.concat(frames, ignore_index=True)
+
+
+def separation_profile(routes):
+    """지역·연도별 분리배출 비중과, 분리배출분 중 재활용으로 기록된 비율."""
+    need = {"geography", "year", "emission_route", "generated_t", "recycling_total_t"}
+    if not need.issubset(routes.columns):
+        raise ValueError("배출경로별 발생량과 재활용 소계가 필요합니다.")
+    if not set(routes.emission_route) <= {SEPARATED, MIXED}:
+        raise ValueError("알 수 없는 배출경로가 있습니다.")
+    rows = []
+    for (geo, year), part in routes.groupby(["geography", "year"], sort=True):
+        sep = part.loc[part.emission_route == SEPARATED]
+        total = part.generated_t.sum()
+        sep_gen = sep.generated_t.sum()
+        mat = part.material_recycling_t if "material_recycling_t" in part else pd.Series(np.nan, index=part.index)
+        rows.append(dict(geography=geo, year=int(year), generated_t=total, separated_t=sep_gen,
+                         separated_share_pct=100 * sep_gen / total if total > 0 else np.nan,
+                         separated_recorded_recycled_pct=100 * sep.recycling_total_t.sum() / sep_gen if sep_gen > 0 else np.nan,
+                         material_rate_pct=100 * mat.sum(min_count=len(part)) / total if total > 0 else np.nan))
+    return pd.DataFrame(rows)
+
+
+def per_capita(materials, population, ratio=SCOPE_FLAG_RATIO):
+    """1인당 발생량(kg)과 전국 대비 배율. 배율이 기준을 넘으면 집계 범위 확인 대상으로 표시한다."""
+    pop = population[["geography", "reference_year", "population"]].rename(columns={"reference_year": "year"})
+    data = materials.merge(pop, on=["geography", "year"], how="left", validate="many_to_one")
+    if data.population.isna().any():
+        missing = sorted(set(data.loc[data.population.isna(), "geography"]))
+        raise ValueError(f"인구가 없는 지역: {missing}")
+    data["kg_per_person"] = 1000 * data.generated_t / data.population
+    national = data.loc[data.geography == "전국", ["year", "material", "kg_per_person"]].rename(columns={"kg_per_person": "national_kg_per_person"})
+    data = data.merge(national, on=["year", "material"], how="left", validate="many_to_one")
+    data["ratio_to_national"] = data.kg_per_person / data.national_kg_per_person
+    data["scope_flag"] = (data.geography != "전국") & (data.ratio_to_national > ratio)
+    return data[["geography", "year", "material", "generated_t", "population", "kg_per_person",
+                 "national_kg_per_person", "ratio_to_national", "scope_flag"]]
+
+
+def sorting_range(guro):
+    """구로구 행정실적의 선별 회수율(선별량/처리대상량) 범위. 한 자치구의 혼합 재활용품 흐름이다."""
+    if not {"reference_year", "handled_t", "sorted_t"}.issubset(guro.columns):
+        raise ValueError("구로구 처리대상량과 선별량이 필요합니다.")
+    rates = guro.sorted_t / guro.handled_t
+    if not ((rates > 0) & (rates <= 1)).all():
+        raise ValueError("선별 회수율은 0보다 크고 1 이하여야 합니다.")
+    years = guro.reference_year.astype(int)
+    return dict(low=float(rates.min()), high=float(rates.max()),
+                by_year={int(y): float(r) for y, r in zip(years, rates)},
+                source="서울 구로구 재활용 수거·선별 행정실적 " + f"{years.min()}~{years.max()}")
+
+
+def reference_weights(materials, year):
+    nat = materials.loc[(materials.geography == "전국") & (materials.year == year)].set_index("material")
+    w = nat.generated_t.reindex(MATERIALS)
+    if w.isna().any():
+        raise ValueError("전국 4재질 발생량이 모두 필요합니다.")
+    return w / w.sum()
+
+
+def h_upper_bounds(materials, year, sorting, weights=None, basket=MATERIALS):
+    """C/G(=R)와 같은 바스켓의 H 시나리오 상한. 하한은 공정 수율 미관측으로 0이다."""
+    data = materials.loc[materials.year == year]
+    if data.material_recycling_t.isna().any():
+        raise ValueError("물질재활용 처리량이 있는 연도(2023년 이후)만 계산합니다.")
+    w = (weights if weights is not None else reference_weights(materials, year)).reindex(basket)
+    w = w / w.sum()
+    rows = []
+    for geo, part in data.groupby("geography", sort=False):
+        part = part.set_index("material").reindex(basket)
+        if part.generated_t.isna().any() or (part.generated_t <= 0).any():
+            raise ValueError(f"{geo}: 바스켓의 모든 재질에 양의 발생량이 필요합니다.")
+        r = 100 * part.material_recycling_t.sum() / part.generated_t.sum()
+        s = 100 * float((w * part.material_recycling_t / part.generated_t).sum())
+        rows.append(dict(geography=geo, year=int(year), basket="+".join(basket),
+                         collection_rate_R_pct=r, standardized_S_pct=s,
+                         H_lower_pct=0.0, H_upper_low_sorting_pct=r * sorting["low"], H_upper_high_sorting_pct=r * sorting["high"],
+                         S_upper_low_sorting_pct=s * sorting["low"], S_upper_high_sorting_pct=s * sorting["high"]))
+    out = pd.DataFrame(rows)
+    regions = out.geography != "전국"
+    out["rank_R"] = out.loc[regions, "collection_rate_R_pct"].rank(ascending=False, method="min")
+    out["rank_H_upper"] = out.loc[regions, "H_upper_high_sorting_pct"].rank(ascending=False, method="min")
+    return out
+
+
+def basket_sensitivity(materials, year, drop):
+    """한 재질을 뺀 바스켓에서 R/S와 순위가 어떻게 바뀌는지. 다른 바스켓이므로 값끼리 직접 비교하지 않는다."""
+    full = h_upper_bounds(materials, year, dict(low=1.0, high=1.0))
+    reduced_basket = [m for m in MATERIALS if m != drop]
+    reduced = h_upper_bounds(materials, year, dict(low=1.0, high=1.0), basket=reduced_basket)
+    cols = ["geography", "collection_rate_R_pct", "standardized_S_pct"]
+    out = full[cols].merge(reduced[cols], on="geography", suffixes=("_4", f"_without_{drop}"))
+    regions = out.geography != "전국"
+    for col in [c for c in out.columns if "_pct" in c]:
+        out.loc[regions, col.replace("_pct", "_rank")] = out.loc[regions, col].rank(ascending=False, method="min")
+    return out
+
+
+def run(root=ROOT, output_root=None, years=("2020", "2021", "2022", "2023", "2024"), year=2024):
+    root = Path(root)
+    output_root = Path(output_root or root / "outputs")
+    tables = output_root / "tables/stage_chain"
+    tables.mkdir(parents=True, exist_ok=True)
+    materials, routes = load_years(years, root), load_years(years, root, "routes")
+    population = pd.read_csv(root / "data/processed/kosis_population_sido.csv", encoding="utf-8-sig")
+    guro = pd.read_csv(root / "data/processed/guro_recycling.csv", encoding="utf-8-sig")
+    sorting = sorting_range(guro)
+    results = {
+        "separation_profile": separation_profile(routes),
+        "per_capita_generation": per_capita(materials, population),
+        "h_upper_bounds": h_upper_bounds(materials, year, sorting),
+        "basket_without_metal": basket_sensitivity(materials, year, "폐금속류"),
+    }
+    for name, frame in results.items():
+        frame.to_csv(tables / f"{name}.csv", index=False, encoding="utf-8-sig")
+    profile, bounds, pc = results["separation_profile"], results["h_upper_bounds"], results["per_capita_generation"]
+    latest = profile.loc[(profile.year == year) & (profile.geography != "전국")]
+    national = bounds.set_index("geography").loc["전국"]
+    summary = dict(
+        year=year, sorting_low_pct=100 * sorting["low"], sorting_high_pct=100 * sorting["high"], sorting_source=sorting["source"],
+        national_R_pct=float(national.collection_rate_R_pct),
+        national_H_upper_pct=[float(national.H_upper_low_sorting_pct), float(national.H_upper_high_sorting_pct)],
+        corr_R_vs_separated_share=float(latest.material_rate_pct.corr(latest.separated_share_pct)),
+        separated_recorded_recycled_median_pct=float(profile.loc[profile.geography != "전국", "separated_recorded_recycled_pct"].median()),
+        rank_unchanged_under_uniform_sorting=bool(bounds.rank_R.equals(bounds.rank_H_upper)),
+        scope_flags=pc.loc[pc.scope_flag, ["geography", "year", "material", "ratio_to_national"]].round(2).to_dict("records"),
+    )
+    inputs = [*(root / f"data/processed/kosis_materials_{y}.csv" for y in years),
+              *(root / f"data/processed/kosis_material_routes_{y}.csv" for y in years),
+              root / "data/processed/kosis_population_sido.csv", root / "data/processed/guro_recycling.csv",
+              Path(__file__)]
+    manifest = dict(summary=summary, inputs={str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest() for p in inputs},
+                    note="H 상한은 구로구 선별률을 모든 지역에 적용한 시나리오이며 추정치·신뢰구간이 아니다.")
+    (tables / "manifest.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2), encoding="utf-8")
+    return results, manifest
