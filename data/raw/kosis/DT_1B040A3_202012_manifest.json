@@ -1,0 +1,18 @@
+{
+  "source": "KOSIS OpenAPI",
+  "endpoint": "https://kosis.kr/openapi/Param/statisticsParameterData.do",
+  "parameters": {
+    "method": "getList",
+    "orgId": "101",
+    "tblId": "DT_1B040A3",
+    "itmId": "T20",
+    "objL1": "ALL",
+    "prdSe": "M",
+    "startPrdDe": "202012",
+    "endPrdDe": "202012"
+  },
+  "retrieved_at": "2026-12-03T18:06:26+09:00",
+  "rows": 292,
+  "sha256": "9d6c409c1e0f2ffa60b58df2b94e72b85e19e5335ceba4f8aa27b078620adf7d",
+  "evidence_grade": "A"
+}

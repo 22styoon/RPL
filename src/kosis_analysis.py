@@ -15,6 +15,8 @@ MATERIALS = {
 ROUTES = ("종량제방식 등 혼합배출", "재활용 가능자원 분리배출")
 METHODS = {"10001":"generated_t", "10003":"recycling_total_t", "10004":"incinerated_t",
            "10005":"landfilled_t", "10006":"other_t", "10008":"material_recycling_t", "10009":"energy_recovery_t"}
+# 물질재활용·에너지회수 구분은 2023년 표부터 제공된다. 표 전체에 없을 때만 결측으로 둔다.
+OPTIONAL_METHODS = {"10008", "10009"}
 
 def classification_paths(metadata, dimension):
     index = {r["ITM_ID"]: r for r in metadata if str(r.get("OBJ_ID_SN", "")) == str(dimension)}
@@ -51,6 +53,9 @@ def aggregate_materials(frame, metadata):
         raise KosisError("집계 대상 통계표·단위·연도가 일치하지 않습니다.")
     if frame.duplicated(["class_1_id", "class_2_id", "reference_year"]).any():
         raise KosisError("원표 관측 셀이 중복되었습니다.")
+    available = set(frame.class_2_id.astype(str).str.rsplit(".", n=1).str[-1])
+    if set(METHODS) - OPTIONAL_METHODS - available:
+        raise KosisError("발생량·재활용 소계·소각·매립·기타 처리방법이 원표에 없습니다.")
     paths = classification_paths(metadata, 1)
     groups = {}
     for code in frame.class_1_id.unique():
@@ -76,6 +81,9 @@ def aggregate_materials(frame, metadata):
                       waste_scope="원표 대응 4품목의 파생그룹; 영농·복합제품 재질은 제외",
                       transformation="지역·배출방식별 대응 품목 중 관측 상위행 또는 그 하위 관측잎만 합산")
         for suffix, name in METHODS.items():
+            if suffix not in available:
+                record[name] = float("nan")
+                continue
             cells = sample.loc[sample.class_2_id == "13102134417T." + suffix, "value"]
             if len(cells) != len(selected):
                 raise KosisError("처리방법별 집계에 필요한 관측 셀이 누락되었습니다.")
@@ -94,7 +102,8 @@ def aggregate_materials(frame, metadata):
         row["source_codes"] = ";".join(group.source_codes)
         for name in METHODS.values():
             row[name] = group[name].sum(min_count=len(group))
-        row["material_treatment_rate_pct"] = 100 * row["material_recycling_t"] / row["generated_t"] if row["generated_t"] > 0 else None
+        row["material_treatment_rate_pct"] = (100 * row["material_recycling_t"] / row["generated_t"]
+                                              if row["generated_t"] > 0 and pd.notna(row["material_recycling_t"]) else None)
         combined.append(row)
     return detail, pd.DataFrame(combined)
 
