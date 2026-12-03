@@ -16,7 +16,7 @@ def main(argv=None):
     parser.add_argument("--collect-population", action="store_true", help="KOSIS 시도 인구(12월 말)를 먼저 수집")
     parser.add_argument("--output-root", type=Path, default=ROOT / "outputs")
     args = parser.parse_args(argv)
-    years = ("2020", "2021", "2022", "2023", "2024")
+    years = ("2021", "2022", "2023", "2024")  # 보고서 범위: 2021년 이후
     if args.collect_population:
         from src.kosis_population import collect_sido_population
         collect_sido_population(years)

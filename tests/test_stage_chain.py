@@ -6,8 +6,10 @@ from src.model import ROOT
 from src.kosis import KosisError
 from src.kosis_analysis import aggregate_materials
 from src.kosis_population import normalize_population
-from src.analysis.stage_chain import (SEPARATED, MIXED, MATERIALS, separation_profile, per_capita, sorting_range,
-                                      h_upper_bounds, basket_sensitivity, load_years)
+from src.kosis_survey import normalize_survey
+from src.analysis.stage_chain import (SEPARATED, MIXED, MATERIALS, YIELD_CLASSES, separation_profile, per_capita,
+                                      sorting_range, h_upper_bounds, basket_sensitivity, load_years,
+                                      process_yield_range, h_scenario_range)
 
 
 def materials_frame(rows):
@@ -79,6 +81,31 @@ class StageChainUnitTests(unittest.TestCase):
             normalize_population([record], "2024", "t")
         with self.assertRaises(KosisError):
             normalize_population([dict(record, PRD_DE="202312")], "2024", "t")
+
+
+class SurveyStageTests(unittest.TestCase):
+    def test_process_yield_range_chains_intermediate_and_raw_losses(self):
+        rows = []
+        for prefix in YIELD_CLASSES.values():
+            rows += [dict(class_1_path=prefix + " > 재활용 > 원료제조", value=0.1),
+                     dict(class_1_path=prefix + " > 재활용 > 중간가공폐기물 제조", value=0.2)]
+        out = process_yield_range(pd.DataFrame(rows))
+        self.assertAlmostEqual(out.loc["폐지류", "yield_high"], 0.9)
+        self.assertAlmostEqual(out.loc["폐지류", "yield_low"], 0.72)
+        with self.assertRaises(ValueError):
+            process_yield_range(pd.DataFrame(rows[:-1]))
+
+    def test_h_scenario_range_multiplies_three_stages(self):
+        rows = materials_frame([("A", m, 100.0, 50.0) for m in MATERIALS])
+        yields = pd.DataFrame(dict(yield_low=[0.5] * 4, yield_high=[1.0] * 4), index=MATERIALS)
+        out = h_scenario_range(rows, 2024, dict(low=0.6, high=0.8), yields).iloc[0]
+        self.assertAlmostEqual(out.H_scenario_low_pct, 15.0)
+        self.assertAlmostEqual(out.H_scenario_high_pct, 40.0)
+
+    def test_survey_rejects_other_period(self):
+        record = dict(ORG_ID="106", TBL_ID="DT_106N_09_0600056", PRD_DE="2016", C1="a", C2="b", DT="1")
+        with self.assertRaises(KosisError):
+            normalize_survey([record], [], "DT_106N_09_0600056", "2021", "t")
 
 
 class StageChainRealDataTests(unittest.TestCase):
