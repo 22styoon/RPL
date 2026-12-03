@@ -1,0 +1,15 @@
+{
+  "source_id": "eurostat_packaging",
+  "source_url": "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/env_waspac?format=JSON&lang=EN&unit=T&sinceTimePeriod=2020",
+  "retrieved_at": "2026-12-03T18:24:51+09:00",
+  "sha256": "85d22e85d13b6b1ba4e00424b9615c877d1f8c33b90080bb096c5b6a20f42ec7",
+  "bytes": 256931,
+  "raw_file": "data/raw/international/eurostat_packaging/85d22e85d13b6b1b/env_waspac_T_2020plus.json",
+  "license": "Eurostat reuse with attribution; dataset notes apply",
+  "redistribution": "attribution_required",
+  "status": "normalized",
+  "reference_date": "2026-12-03",
+  "record_count": 1280,
+  "processed_file": "data/processed/international/eurostat_packaging/records.csv",
+  "processed_sha256": "ebf6822d819d47b4cd59433d9f13233883f58e8cea05bde1f23efbee8c419ad2"
+}
