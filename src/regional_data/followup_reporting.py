@@ -7,6 +7,8 @@ from src.analysis.case_artifacts import current_report_path, source_records
 from src.analysis.jeju_report import summary_block as jeju_summary_block
 from src.analysis.suwon_recycling_stations import CASE_ID as SUWON_CASE_ID, load_case as load_suwon_case
 from src.analysis.suwon_report import summary_block as suwon_summary_block
+from src.analysis.jeonju_recycling_policy import CASE_ID as JEONJU_CASE_ID, load_case as load_jeonju_case
+from src.analysis.jeonju_report import summary_block as jeonju_summary_block
 
 from .gis_boundary import assess_gis_boundary
 from .operating_policy import load_operating_policy_evidence
@@ -114,6 +116,7 @@ def _with_local_cases(root, tables, summary, files, markdown, section):
     for case_id, key, city, load_case, summary_block in (
         (JEJU_CASE_ID, "jeju_case", "제주시", load_jeju_case, jeju_summary_block),
         (SUWON_CASE_ID, "suwon_case", "수원시", load_suwon_case, suwon_summary_block),
+        (JEONJU_CASE_ID, "jeonju_case", "전주시", load_jeonju_case, jeonju_summary_block),
     ):
         case = load_case(root)
         if case is None:
