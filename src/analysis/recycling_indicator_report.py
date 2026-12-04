@@ -24,6 +24,8 @@ from .recycling_indicator import BOUNDARY, evaluate_rates, pool_three_years
 from .indicator_robustness import build_robustness_tables, DOMAIN_LABELS
 from .jeju_recycling_center import CASE_ID as JEJU_CASE_ID, JOIN_NOTE, load_case as load_jeju_case
 from .jeju_report import case_report_path
+from .jeonju_recycling_policy import CASE_ID as JEONJU_CASE_ID, JOIN_NOTE as JEONJU_JOIN_NOTE, load_case as load_jeonju_case
+from .jeonju_report import case_report_path as jeonju_report_path
 
 TITLE = "재활용률은 같은 것을 측정하고 있는가?"
 COLORS = ["#25657d", "#c17b36", "#367c68", "#856394"]
@@ -472,6 +474,16 @@ def run(root=ROOT, output_root=None):
         jeju_note = (f'<section class="section"><h2>측정 단계 사례: 제주시 재활용도움센터</h2>'
                      f'<p>2022~2024년 센터 6품목의 수거량 C를 보고한 행정자료입니다. {html.escape(JOIN_NOTE)}</p>'
                      f'<p>출처 · {source} 2쪽</p>{link}</section>')
+    jeonju = load_jeonju_case(root)
+    if jeonju is not None:
+        summary["jeonju_case"] = {"measurement_stage": jeonju.summary["measurement_stage"],
+                                  "final_recovery_identified": False, "source_title": jeonju.source_title}
+        link = (f'<p><a href="../{JEONJU_CASE_ID}/index.html">전주시 사례 보고서(로컬 전용)</a></p>'
+                if jeonju_report_path(root, output, jeonju) else "")
+        jeju_note += (f'<section class="section"><h2>측정 단계 사례: 전주시 요일별 배출제</h2>'
+                      f'<p>배출 규칙·홍보 계획·설문·운영 진단을 기록한 행정문서로, 발생 G·수거 C·물질재활용 M·'
+                      f'최종 산출 F 중 어느 단계의 실적도 제공하지 않습니다. {html.escape(JEONJU_JOIN_NOTE)}</p>'
+                      f'<p>출처 · {html.escape(jeonju.source_title)}</p>{link}</section>')
     generated = datetime.now(ZoneInfo("Asia/Seoul")).isoformat(timespec="seconds")
     template = Template((root / "docs/indicator_report_template.html").read_text(encoding="utf-8"))
     page = template.substitute(title=html.escape(TITLE), font_stack=KOREAN_CSS_FONT_STACK,
@@ -490,6 +502,8 @@ def run(root=ROOT, output_root=None):
         "data/indicator_followup_sources.json","docs/indicator_followup_evidence_2026-11-19.md",
         "docs/indicator_weight_robustness_2026-11-19.md","src/analysis/weight_robustness.py","src/analysis/indicator_robustness.py"]]
     jeju_inputs = [*jeju.inputs, root / "src/analysis/jeju_recycling_center.py"] if jeju is not None else []
+    if jeonju is not None:
+        jeju_inputs += [*jeonju.inputs, root / "src/analysis/jeonju_recycling_policy.py"]
     files = [{"path": path.relative_to(root).as_posix(), "sha256": hashlib.sha256(path.read_bytes()).hexdigest()} for path in [*inputs, *code, *jeju_inputs]]
     artifacts = {path.relative_to(output).as_posix(): hashlib.sha256(path.read_bytes()).hexdigest()
                  for directory in [report, figures, tables_dir] for path in sorted(directory.iterdir())
