@@ -22,15 +22,18 @@ from .suwon_recycling_stations import CASE_ID as SUWON_CASE_ID, load_case as loa
 from .suwon_report import summary_block as suwon_summary_block, write_case as write_suwon_case
 from .jeonju_recycling_policy import CASE_ID as JEONJU_CASE_ID, load_case as load_jeonju_case
 from .jeonju_report import summary_block as jeonju_summary_block, write_case as write_jeonju_case
+from .eunpyeong_green_moamoa import CASE_ID as EUNPYEONG_CASE_ID, load_case as load_eunpyeong_case
+from .eunpyeong_report import summary_block as eunpyeong_summary_block, write_case as write_eunpyeong_case
 
 TITLE="RPL | 분리배출 정책 통계분석 및 시각화"
 COLORS=["#127c80","#315b96","#d39745","#9a5973","#8d9b9f","#82679e"]
 
 def build_analyses(root=ROOT):
-    return _build_analyses(Path(root), load_jeju_case(root), load_suwon_case(root), load_jeonju_case(root))
+    return _build_analyses(Path(root), load_jeju_case(root), load_suwon_case(root), load_jeonju_case(root),
+                           load_eunpyeong_case(root))
 
 
-def _build_analyses(root, jeju_case, suwon_case, jeonju_case=None):
+def _build_analyses(root, jeju_case, suwon_case, jeonju_case=None, eunpyeong_case=None):
     root=Path(root)
     public=pd.read_csv(root/"data/processed/kosis_public_waste.csv")
     materials=pd.read_csv(root/"data/processed/kosis_materials_2024.csv")
@@ -65,6 +68,7 @@ def _build_analyses(root, jeju_case, suwon_case, jeonju_case=None):
         ("제주시 재활용도움센터", jeju_case, "PDF와 CSV"),
         ("수원시 거점배출시설", suwon_case, "HWPX와 CSV"),
         ("전주시 요일별 배출제", jeonju_case, "PDF·HWPX와 CSV"),
+        ("은평그린모아모아", eunpyeong_case, "PDF와 CSV"),
     ):
         if case is None:
             unavailable.append({"topic": title, "reason": f"제공 {input_formats}를 로컬 입력 폴더에 준비해야 합니다."})
@@ -176,17 +180,20 @@ def run(root=ROOT,output_root=None):
     jeju_case = load_jeju_case(root)
     suwon_case = load_suwon_case(root)
     jeonju_case = load_jeonju_case(root)
+    eunpyeong_case = load_eunpyeong_case(root)
     report_dir=output/"reports/statistical_analysis"
     figure_dir=output/"figures/statistical_analysis"
     table_dir=output/"tables/statistical_analysis"
     for directory in (report_dir,figure_dir,table_dir):
         directory.mkdir(parents=True,exist_ok=True)
-    results,sources,unavailable=_build_analyses(root, jeju_case, suwon_case, jeonju_case)
+    results,sources,unavailable=_build_analyses(root, jeju_case, suwon_case, jeonju_case, eunpyeong_case)
     case_reports = {}
     case_specs = (
         (JEJU_CASE_ID, "jeju_case", "제주시 사례 요약", jeju_case, write_jeju_case, jeju_summary_block),
         (SUWON_CASE_ID, "suwon_case", "수원시 사례 요약", suwon_case, write_suwon_case, suwon_summary_block),
         (JEONJU_CASE_ID, "jeonju_case", "전주시 사례 요약", jeonju_case, write_jeonju_case, jeonju_summary_block),
+        (EUNPYEONG_CASE_ID, "eunpyeong_case", "은평구 사례 요약", eunpyeong_case, write_eunpyeong_case,
+         eunpyeong_summary_block),
     )
     case_sections = {}
     for case_id, key, heading, case, write_case, summary_block in case_specs:

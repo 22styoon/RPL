@@ -45,6 +45,7 @@ def main(argv=None):
         "jeju_recycling_center":str(args.output_root/manifest["jeju_case"]["report"]) if "jeju_case" in manifest else None,
         "suwon_recycling_stations":str(args.output_root/manifest["suwon_case"]["report"]) if "suwon_case" in manifest else None,
         "jeonju_recycling_policy":str(args.output_root/manifest["jeonju_case"]["report"]) if "jeonju_case" in manifest else None,
+        "eunpyeong_green_moamoa":str(args.output_root/manifest["eunpyeong_case"]["report"]) if "eunpyeong_case" in manifest else None,
         "regional_indicator":str(args.output_root/"reports/regional_indicator/index.html") if regional else None,
         "regional_sigungu_indicator":str(args.output_root/"reports/regional_indicator_sigungu/index.html") if regional_sigungu else None},ensure_ascii=False,indent=2))
     return 0
