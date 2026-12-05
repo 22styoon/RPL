@@ -11,6 +11,7 @@ from src.analysis.jeju_recycling_center import CASE_ID as JEJU_CASE_ID, CATEGORY
 from src.analysis.suwon_recycling_stations import CASE_ID as SUWON_CASE_ID, CATEGORY as SUWON_MENU
 from src.analysis.suwon_report import JOIN_NOTE as SUWON_JOIN_NOTE
 from src.analysis.jeonju_recycling_policy import CASE_ID as JEONJU_CASE_ID, CATEGORY as JEONJU_MENU, JOIN_NOTE as JEONJU_JOIN_NOTE
+from src.analysis.eunpyeong_green_moamoa import CASE_ID as EUNPYEONG_CASE_ID, CATEGORY as EUNPYEONG_MENU, JOIN_NOTE as EUNPYEONG_JOIN_NOTE
 from src.regional_data.audit_evidence import assess_boundary_audit
 from src.regional_data.audit_reporting import current_audit_fields
 from src.regional_data.followup_reporting import (
@@ -18,7 +19,7 @@ from src.regional_data.followup_reporting import (
 )
 from src.regional_data.ordinance_evidence import current_ordinance_fields
 
-MENU=["국내 통계 현황","재활용 지표 연구","지역·재질별 비교","시도 표준화 분석",JEJU_MENU,SUWON_MENU,JEONJU_MENU,"해외 통계 비교","시설 및 비용 분석","가구 시간 분석","선행연구","자료 출처·품질","가정 기반 민감도 분석"]
+MENU=["국내 통계 현황","재활용 지표 연구","지역·재질별 비교","시도 표준화 분석",JEJU_MENU,SUWON_MENU,JEONJU_MENU,EUNPYEONG_MENU,"해외 통계 비교","시설 및 비용 분석","가구 시간 분석","선행연구","자료 출처·품질","가정 기반 민감도 분석"]
 REPORT=ROOT/"outputs/reports/statistical_analysis"
 OUTPUT=ROOT/"outputs"
 
@@ -300,6 +301,7 @@ def render_regional_indicator():
         ("jeju_case", JEJU_CASE_ID, "제주시", JEJU_MENU, "1~4쪽", JOIN_NOTE),
         ("suwon_case", SUWON_CASE_ID, "수원시", SUWON_MENU, "1~3절", SUWON_JOIN_NOTE),
         ("jeonju_case", JEONJU_CASE_ID, "전주시", JEONJU_MENU, "원문 4건", JEONJU_JOIN_NOTE),
+        ("eunpyeong_case", EUNPYEONG_CASE_ID, "은평구", EUNPYEONG_MENU, "결과보고 1쪽·운영계획", EUNPYEONG_JOIN_NOTE),
     ):
         if key not in summary:
             continue
@@ -545,6 +547,41 @@ def render_jeonju_case():
                       notes_title="사회기술시스템 해석")
 
 
+def render_eunpyeong_case():
+    from src.analysis.eunpyeong_green_moamoa import TITLE as EUNPYEONG_TITLE, load_case
+    from src.analysis.eunpyeong_report import PRIVACY_NOTE, case_report_path, display_table, write_case
+
+    st.subheader(EUNPYEONG_TITLE)
+    try:
+        case = load_case(ROOT)
+        report = case_report_path(ROOT, OUTPUT, case) if case is not None else None
+    except (ValueError, OSError) as exc:
+        st.error(str(exc))
+        return
+    if case is None:
+        st.info("원문 PDF, source_manifest.csv, 전사 CSV를 data/raw/eunpyeong_green_moamoa/에 준비하세요. 자료가 없으면 이 사례는 미확보로 표시됩니다.")
+        return
+    st.warning(PRIVACY_NOTE)
+    if report is None:
+        st.info("현재 입력으로 은평구 사례 보고서를 생성하세요.")
+        if st.button("은평구 사례 보고서 생성", key="generate_eunpyeong_case"):
+            write_case(ROOT, OUTPUT, case)
+            st.rerun()
+        return
+    manifest = json.loads(report.with_name("manifest.json").read_text(encoding="utf-8"))
+    facts = manifest["summary"]
+    missing = ", ".join(f"{month}월" for month in facts["missing_months"])
+    columns = st.columns(4)
+    columns[0].metric("제공 결과보고", f'{facts["reported_month_count"]}건({missing} 미제공)')
+    columns[1].metric("제공월 수거량 합계", f'{facts["collection_kg_total"]:,}kg')
+    columns[2].metric("보고 참여인원 합계(중복 가능)", f'{facts["participation_total"]:,}명')
+    columns[3].metric("참여 1건당 수거량", f'{facts["kg_per_participation"]:.2f}kg')
+    st.caption(manifest["source_title"] + " · " + manifest["level_note"])
+    st.caption(manifest["comparison_note"])
+    _render_case_tabs(manifest, report, display_table, key_prefix="eunpyeong", city="은평구",
+                      notes_title="사례 해석과 자료 범위")
+
+
 def _render_case_tabs(manifest, report, display_table, *, key_prefix, city, notes_title):
     st.info(manifest["join_note"])
     charts, tables, case_notes = st.tabs(["그래프", "분석표와 다운로드", "사례 연구"])
@@ -595,6 +632,8 @@ def main():
         render_suwon_case();return
     if page == JEONJU_MENU:
         render_jeonju_case();return
+    if page == EUNPYEONG_MENU:
+        render_eunpyeong_case();return
     if page=="가정 기반 민감도 분석":
         st.info("이 보조 영역은 외생 가정에 따른 비교다. 관측된 정책 인과효과·확정 절감액과 구분한다.")
         from src.model import load_config,household_saving
